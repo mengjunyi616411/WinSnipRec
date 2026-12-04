@@ -122,8 +122,13 @@ public:
     struct Binding
     {
         int id = 0;
-        std::wstring spec;
+        // 候选键位，按顺序试，第一个能注册上的就用。
+        // 和 Python 版的行为保持一致（那边日志里能看到
+        // 「Win+Shift+S unavailable, using Ctrl+Alt+S」）。
+        std::vector<std::wstring> candidates;
         std::function<void()> action;
+        // 实际注册成功的那个（bind 之后填）
+        std::wstring actual;
     };
 
     ~HotkeyManager() { stop(); }
@@ -183,8 +188,22 @@ public:
 
     int registered_count() const { return registered_count_; }
 
-    // 哪些注册失败了（热键被别的程序占用之类）
+    // 哪些注册失败了（候选全被占用）
     std::vector<std::wstring> const& failed() const { return failed_; }
+
+    // 每个动作实际注册成的键位（可能和配置里的不同）
+    std::vector<std::pair<std::wstring, std::wstring>> resolved() const
+    {
+        std::vector<std::pair<std::wstring, std::wstring>> out;
+        for (auto const& b : bindings_)
+        {
+            if (!b.actual.empty() && !b.candidates.empty())
+            {
+                out.emplace_back(b.candidates.front(), b.actual);
+            }
+        }
+        return out;
+    }
 
 private:
     static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -222,22 +241,33 @@ private:
     {
         registered_count_ = 0;
         failed_.clear();
-        for (auto const& b : bindings_)
+        for (auto& b : bindings_)
         {
-            UINT mods = 0;
-            UINT vk = 0;
-            if (!parse_hotkey(b.spec, mods, vk))
+            b.actual.clear();
+            bool ok = false;
+            for (auto const& spec : b.candidates)
             {
-                failed_.push_back(b.spec);
-                continue;
+                UINT mods = 0;
+                UINT vk = 0;
+                if (!parse_hotkey(spec, mods, vk))
+                {
+                    continue;
+                }
+                if (::RegisterHotKey(hwnd_, b.id, mods | MOD_NOREPEAT, vk))
+                {
+                    b.actual = spec;
+                    ++registered_count_;
+                    ok = true;
+                    break;
+                }
             }
-            if (::RegisterHotKey(hwnd_, b.id, mods | MOD_NOREPEAT, vk))
+            if (!ok)
             {
-                ++registered_count_;
-            }
-            else
-            {
-                failed_.push_back(b.spec);
+                // 全部候选都失败，把第一个记进 failed（用于界面提示）
+                if (!b.candidates.empty())
+                {
+                    failed_.push_back(b.candidates.front());
+                }
             }
         }
         failed_all_ = true;

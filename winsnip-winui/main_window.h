@@ -410,14 +410,16 @@ inline void CreateMainWindowImpl()
     if (hotkeys.start())
     {
         auto& cfg2 = settings();
+        // 每个动作给一组候选，按顺序试 —— 和 Python 版的回退链一致。
+        // 系统自带的 Win+Shift+S / Win+Shift+R 基本一定被 Windows 占着。
         std::vector<HotkeyManager::Binding> binds = {
-            { 1, cfg2.hotkey_snip,
+            { 1, { cfg2.hotkey_snip, L"Ctrl+Alt+S", L"Ctrl+Shift+S", L"Alt+F9" },
               [] { auto r = actions::capture_once(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
-            { 2, cfg2.hotkey_record,
+            { 2, { cfg2.hotkey_record, L"Ctrl+Alt+R", L"Ctrl+Shift+R", L"Alt+F10" },
               [] { auto r = actions::start_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
-            { 3, cfg2.hotkey_pause,
+            { 3, { cfg2.hotkey_pause, L"Ctrl+Alt+P", L"Alt+F11" },
               [] { auto r = actions::toggle_pause(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
-            { 4, cfg2.hotkey_stop,
+            { 4, { cfg2.hotkey_stop, L"Ctrl+Alt+Q", L"Alt+F12" },
               [] { auto r = actions::stop_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
         };
         int n = hotkeys.bind(binds);
@@ -425,13 +427,19 @@ inline void CreateMainWindowImpl()
         state::hotkey_total = static_cast<int>(binds.size());
         state::hotkey_failed = hotkeys.failed();
 
-        printf("[shell] hotkeys registered %d/%d", n, state::hotkey_total);
+        printf("[shell] hotkeys registered %d/%d\n", n, state::hotkey_total);
+        for (auto const& [wanted, actual] : hotkeys.resolved())
+        {
+            if (wanted != actual)
+            {
+                wprintf(L"[shell]   回退: %ls 不可用，改用 %ls\n",
+                        wanted.c_str(), actual.c_str());
+            }
+        }
         for (auto const& f : state::hotkey_failed)
         {
-            printf("  failed:");
-            wprintf(L"%ls", f.c_str());
+            wprintf(L"[shell]   全部候选都失败: %ls\n", f.c_str());
         }
-        printf("\n");
         fflush(stdout);
     }
     else
