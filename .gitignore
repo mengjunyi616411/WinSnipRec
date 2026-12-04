@@ -53,3 +53,6 @@ tools/svc.err
 selftest_rec/
 cfghome/
 _pytest/
+dist/recorder_svc/
+build/recorder_svc/
+_insttest/

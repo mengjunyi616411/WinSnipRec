@@ -56,13 +56,66 @@ inline std::wstring python_exe_path()
     return L"python";
 }
 
+// 安装版里录制服务被打成 WinSnipRecRecorder.exe，放在 exe 旁边的 recorder\ 子目录
+inline std::wstring bundled_recorder_path()
+{
+    wchar_t exe[MAX_PATH]{};
+    ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dir(exe);
+    dir = dir.substr(0, dir.find_last_of(L'\\'));
+    // 两种可能布局都试：recorder\ 子目录、或直接同目录
+    std::wstring a = dir + L"\\recorder\\WinSnipRecRecorder.exe";
+    if (::GetFileAttributesW(a.c_str()) != INVALID_FILE_ATTRIBUTES)
+    {
+        return a;
+    }
+    std::wstring b = dir + L"\\WinSnipRecRecorder.exe";
+    if (::GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES)
+    {
+        return b;
+    }
+    return {};
+}
+
 // 后台启动录制服务（不显示控制台窗口）
+//
+// 有两条路：
+//   1. 安装版：exe 旁边有 WinSnipRecRecorder.exe（PyInstaller onedir 产物），直接跑它
+//      —— 不依赖用户装 Python
+//   2. 开发版：没有那个 exe，退回用项目 venv 里的 python 跑 tools\recorder_service.py
 inline bool spawn_recorder_service(std::wstring* err = nullptr)
 {
+    auto bundled = bundled_recorder_path();
+    if (!bundled.empty())
+    {
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        std::wstring cmdline = L"\"" + bundled + L"\"";
+        std::wstring mutableCmd = cmdline;
+        if (!::CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE,
+                              CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+        {
+            if (err)
+            {
+                wchar_t buf[256]{};
+                swprintf_s(buf, L"启动 %ls 失败 err=%lu",
+                           bundled.c_str(), ::GetLastError());
+                *err = buf;
+            }
+            return false;
+        }
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        return true;
+    }
+
     auto script = service_script_path();
     if (::GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        if (err) { *err = L"找不到 " + script; }
+        if (err) { *err = L"找不到录制服务：既没有 WinSnipRecRecorder.exe，也没有 " + script; }
         return false;
     }
     auto python = python_exe_path();
