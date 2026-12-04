@@ -16,7 +16,18 @@ from .. import __version__, icons, startup
 from .. import i18n as _i18n
 from .. import anim
 from ..settings import Settings, settings
-from ..theme import apply_app_theme, rgba, theme, ui_font
+from ..theme import (
+    CONTROL_HEIGHT,
+    FONT_BODY,
+    FONT_CAPTION,
+    SPACE_2,
+    SPACE_8,
+    SPACE_16,
+    apply_app_theme,
+    rgba,
+    theme,
+    ui_font,
+)
 from .widgets import (
     FluentButton, FluentComboBox, FluentWindow, Separator, TitleBar, ToggleSwitch, show_toast,
 )
@@ -36,16 +47,16 @@ class _Row(QWidget):
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 8, 0, 8)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, SPACE_8, 0, SPACE_8)
+        layout.setSpacing(SPACE_16)
         text_layout = QVBoxLayout()
         text_layout.setContentsMargins(0, 0, 0, 0)
-        text_layout.setSpacing(2)
+        text_layout.setSpacing(SPACE_2)
         self.title = QLabel(title, self)
-        self.title.setFont(ui_font(14))
+        self.title.setFont(ui_font(FONT_BODY))
         text_layout.addWidget(self.title)
         self.subtitle = QLabel(subtitle, self)
-        self.subtitle.setFont(ui_font(12))
+        self.subtitle.setFont(ui_font(FONT_CAPTION))
         self.subtitle.setWordWrap(True)
         if subtitle:
             text_layout.addWidget(self.subtitle)
@@ -345,7 +356,7 @@ class SettingsWindow(FluentWindow):
             self.update_proxy_edit)
 
         self.update_button = FluentButton(_t("检查"), self)
-        self.update_button.setFixedHeight(32)
+        self.update_button.setFixedHeight(CONTROL_HEIGHT)
         self.update_button.clicked.connect(self._open_update_alert)
         self._add_row(
             _t("检查更新"),
@@ -680,7 +691,7 @@ class SettingsWindow(FluentWindow):
 
     def _dev_button(self, text: str, slot) -> FluentButton:
         button = FluentButton(text, self)
-        button.setFixedHeight(32)
+        button.setFixedHeight(CONTROL_HEIGHT)
         button.clicked.connect(slot)
         return button
 
@@ -1162,7 +1173,7 @@ class AboutWindow(FluentWindow):
         name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(name)
         version = QLabel(_t("版本 {0}").format(__version__), body)
-        version.setFont(ui_font(12))
+        version.setFont(ui_font(FONT_CAPTION))
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(version)
         description = QLabel(
@@ -1171,7 +1182,7 @@ class AboutWindow(FluentWindow):
                "界面、图标与配色按 Windows 11 Fluent 设计规范绘制。"),
             body,
         )
-        description.setFont(ui_font(12))
+        description.setFont(ui_font(FONT_CAPTION))
         description.setWordWrap(True)
         description.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(description)

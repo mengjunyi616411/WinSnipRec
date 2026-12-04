@@ -52,3 +52,4 @@ tools/svc.log
 tools/svc.err
 selftest_rec/
 cfghome/
+_pytest/

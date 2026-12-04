@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
 from .. import anim, icons, winapi
 from ..settings import settings
 from ..theme import (
-    CAPTION_BUTTON_SIZE, WIN10_CLOSE_HOVER, WIN10_CLOSE_PRESSED, mica, render_shadow, rgba,
-    theme, ui_font,
+    CAPTION_BUTTON_SIZE, CONTROL_HEIGHT, WIN10_CLOSE_HOVER, WIN10_CLOSE_PRESSED,
+    mica, render_shadow, rgba, theme, ui_font,
 )
 from ..i18n import t as _t
 
@@ -1717,7 +1717,7 @@ class FluentComboBox(QComboBox):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFont(ui_font(13))
-        self.setMinimumHeight(32)
+        self.setMinimumHeight(CONTROL_HEIGHT)
         # 点击某个条目后弹窗**不关闭**：选完立刻关闭的话，蓝条滑向新值的过程根本看不到。
         # 关键在于把鼠标释放事件吞掉 —— QComboBox 的弹窗容器就是靠这个事件自行关闭的。
         self._keep_popup_open = True
