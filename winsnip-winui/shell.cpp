@@ -18,6 +18,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 
+#include "capture.h"
 #include "config.h"
 #include "main_window.h"
 
@@ -101,6 +102,101 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--pick-auto") != nullptr)
+    {
+        // 自动验证框选层：启动框选 -> 由 WINSNIPREC_PICK_AUTO 模拟拖拽 -> 抓图存盘
+        ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        printf("[pick] showing picker...\n");
+        fflush(stdout);
+        cap::Rect region;
+        bool picked = app::pick_region(region);
+        printf("[pick] picked=%d region=(%d,%d) %dx%d\n",
+               picked ? 1 : 0, region.x, region.y, region.w, region.h);
+        fflush(stdout);
+        if (!picked)
+        {
+            ::CoUninitialize();
+            return 1;
+        }
+        auto path = cap::join(app::settings().image_dir, cap::default_filename(L"框选"));
+        char const* why = "";
+        bool ok = cap::grab_to_png(region, path, &why);
+        printf("[pick] save: %s -> %s\n", ok ? "ok" : "FAILED", why);
+        fflush(stdout);
+        if (!ok)
+        {
+            // 环境限制写不了 image_dir，退到 exe 旁边
+            wchar_t exe[MAX_PATH]{};
+            ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            std::wstring dir(exe);
+            dir = dir.substr(0, dir.find_last_of(L"\\"));
+            path = cap::join(dir, cap::default_filename(L"框选"));
+            ok = cap::grab_to_png(region, path, &why);
+            printf("[pick] fallback save: %s -> %s\n", ok ? "ok" : "FAILED", why);
+            fflush(stdout);
+        }
+        ::CoUninitialize();
+        return ok ? 0 : 1;
+    }
+
+    if (wcsstr(::GetCommandLineW(), L"--capture-region") != nullptr)
+    {
+        // 跳过框选，直接抓指定区域：--capture-region x y w h [输出路径]
+        // 用 CommandLineToArgvW 而不是 swscanf —— exe 路径带空格和中文，
+        // sscanf 的 %s 一跳就废。
+        int argc = 0;
+        LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+        int x = 0, y = 0, w = 0, h = 0;
+        std::wstring pathFromArgs;
+        int n = 0;
+        if (argv)
+        {
+            for (int i = 1; i + 4 < argc; ++i)
+            {
+                if (wcscmp(argv[i], L"--capture-region") == 0)
+                {
+                    x = _wtoi(argv[i + 1]);
+                    y = _wtoi(argv[i + 2]);
+                    w = _wtoi(argv[i + 3]);
+                    h = _wtoi(argv[i + 4]);
+                    n = 5;
+                    if (i + 5 < argc) { pathFromArgs = argv[i + 5]; n = 6; }
+                    break;
+                }
+            }
+            ::LocalFree(argv);
+        }
+        cap::Rect region{ x, y, w, h };
+        if (region.empty())
+        {
+            printf("[capture] bad region\n");
+            return 2;
+        }
+        std::wstring path;
+        if (!pathFromArgs.empty())
+        {
+            path = pathFromArgs;
+        }
+        else
+        {
+            path = cap::join(app::settings().image_dir, cap::default_filename(L"测试截图"));
+        }
+        printf("[capture] region=(%d,%d) %dx%d\n", x, y, w, h);
+        printf("[capture] save: ");
+        wprintf(L"%ls\n", path.c_str());
+        fflush(stdout);
+        // WIC 需要 COM。这个分支跑在 Application::Start 之前，
+        // WinRT 的 init_apartment 还没执行，这里自己初始化一次。
+        HRESULT co = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        printf("[capture] CoInitializeEx: 0x%08X\n", static_cast<unsigned>(co));
+        char const* why = "";
+        bool ok = cap::grab_to_png(region, path, &why);
+        printf("[capture] result: %s (%s)\n", ok ? "ok" : "FAILED", why);
+        if (SUCCEEDED(co)) { ::CoUninitialize(); }
+        fflush(stdout);
+        return ok ? 0 : 1;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--iotest") != nullptr)
     {
         // 对照实验：不同路径 / 不同 flag，找出 ACCESS_DENIED 的原因

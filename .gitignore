@@ -46,3 +46,4 @@ winsnip-winui/samples/*/generated/
 *.ilk
 *.map
 _configtest/
+winsnip-winui/out/*.png

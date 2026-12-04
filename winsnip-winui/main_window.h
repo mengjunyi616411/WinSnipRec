@@ -25,6 +25,7 @@
 
 #include "nav.h"
 #include "ui.h"
+#include "capture_page.h"
 #include "settings_page.h"
 
 namespace app
@@ -137,8 +138,7 @@ inline void CreateMainWindowImpl()
         return sp;
     };
 
-    auto capturePanel = makePlaceholder(
-        L"截图", L"框选屏幕区域、窗口或全屏，保存为 PNG 或复制到剪贴板。");
+    auto capturePanel = MakeCapturePage();
     auto recordPanel = makePlaceholder(
         L"录屏", L"框选区域、窗口或全屏录制，输出 H.264 MP4。");
 
