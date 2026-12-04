@@ -36,3 +36,6 @@ desktop.ini
 promo/video/*_配乐.mp4
 # 构建脚本的运行期临时文件
 ffmpeg_path.tmp
+_vsdl/
+winsnip-winui/out/
+*.obj
