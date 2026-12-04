@@ -50,3 +50,5 @@ winsnip-winui/out/*.png
 rectest/
 tools/svc.log
 tools/svc.err
+selftest_rec/
+cfghome/

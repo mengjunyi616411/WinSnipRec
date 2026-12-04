@@ -28,6 +28,15 @@
 
 #pragma comment(linker, "/SUBSYSTEM:CONSOLE")
 
+// 取对象里的字符串字段（没有就返回空）
+inline std::string detail_json_str(jsonlite::Object const& o, char const* key)
+{
+    auto it = o.find(key);
+    return (it != o.end() && it->second.type == jsonlite::Value::Type::String)
+               ? it->second.str
+               : std::string();
+}
+
 namespace
 {
 struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
@@ -104,6 +113,137 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--selftest") != nullptr)
+    {
+        // 端到端自检：配置 -> 截图 -> 启服务 -> 录制 -> 停止 -> 校验
+        int pass = 0, fail = 0;
+        auto check = [&](char const* name, bool ok, char const* extra = "")
+        {
+            printf("  [%s] %-34s %s\n", ok ? "PASS" : "FAIL", name, extra);
+            ok ? ++pass : ++fail;
+            fflush(stdout);
+        };
+
+        ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        auto& cfg = app::settings();
+
+        printf("== 1. 配置 ==\n");
+        check("读取 settings.json", true);
+        {
+            wchar_t buf[512]{};
+            swprintf_s(buf, L"fps=%d crf=%d lang=%ls", cfg.fps, cfg.crf, cfg.language.c_str());
+            printf("       %ls\n", buf);
+            printf("       json: %ls\n", app::settings_path().c_str());
+            fflush(stdout);
+            check("字段在合理范围", cfg.fps >= 5 && cfg.fps <= 60 && cfg.crf >= 0 && cfg.crf <= 51);
+            auto before = cfg.fps;
+            cfg.save();
+            auto reloaded = app::Settings::load();
+            check("写盘后能读回", reloaded.fps == before);
+        }
+
+        printf("== 2. 截图 ==\n");
+        {
+            wchar_t exe[MAX_PATH]{};
+            ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            std::wstring dir(exe);
+            dir = dir.substr(0, dir.find_last_of(L'\\'));
+            auto shot = cap::join(dir, cap::default_filename(L"自检截图"));
+            char const* why = "";
+            bool ok = cap::grab_to_png(cap::Rect{ 0, 0, 320, 240 }, shot, &why);
+            check("抓屏 + 存 PNG", ok, why);
+            if (ok)
+            {
+                HANDLE f = ::CreateFileW(shot.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                         nullptr, OPEN_EXISTING, 0, nullptr);
+                LARGE_INTEGER size{};
+                if (f != INVALID_HANDLE_VALUE)
+                {
+                    ::GetFileSizeEx(f, &size);
+                    ::CloseHandle(f);
+                }
+                check("PNG 文件非空", size.QuadPart > 1000);
+                ::DeleteFileW(shot.c_str());
+            }
+        }
+
+        printf("== 3. 命名管道 ==\n");
+        {
+            bool alive = ipc::service_alive();
+            check("录制服务在线", alive, alive ? "" : "（未启动，后面跳过录制）");
+            if (alive)
+            {
+                ipc::Client c;
+                auto st = c.call(ipc::make_request("status"));
+                check("status 返回可解析", !st.empty());
+            }
+        }
+
+        printf("== 4. 录制 ==\n");
+        {
+            wchar_t exe[MAX_PATH]{};
+            ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            std::wstring dir(exe);
+            dir = dir.substr(0, dir.find_last_of(L'\\'));
+            auto recDir = cap::join(dir, L"selftest_rec");
+            ::SHCreateDirectoryExW(nullptr, recDir.c_str(), nullptr);
+
+            jsonlite::Object req = ipc::make_request("start");
+            req["x"] = jsonlite::Value::make_num(0);
+            req["y"] = jsonlite::Value::make_num(0);
+            req["w"] = jsonlite::Value::make_num(320);
+            req["h"] = jsonlite::Value::make_num(240);
+            req["fps"] = jsonlite::Value::make_num(30);
+            req["crf"] = jsonlite::Value::make_num(23);
+            req["capture_cursor"] = jsonlite::Value::make_bool(true);
+            req["out_dir"] = jsonlite::Value::make_str(jsonlite::narrow(recDir));
+
+            ipc::Client c;
+            auto r = c.call(req, 3000);
+            bool started = !r.empty() && r.find("ok") != r.end() && r["ok"].as_bool(false);
+            check("发出 start 命令", started);
+            if (started)
+            {
+                printf("       （录 3 秒…）\n");
+                fflush(stdout);
+                ::Sleep(3000);
+                auto st = c.call(ipc::make_request("status"));
+                auto el = st.find("elapsed");
+                double secs = (el != st.end()) ? el->second.as_num(0) : 0;
+                wchar_t buf[64]{};
+                swprintf_s(buf, L"elapsed=%.2f", secs);
+                check("录制中 elapsed 在走", secs > 2.0, "");
+                printf("       %ls\n", buf);
+                fflush(stdout);
+
+                auto stop = c.call(ipc::make_request("stop"), 15000);
+                auto file = jsonlite::widen(detail_json_str(stop, "file"));
+                check("stop 返回文件路径", !file.empty());
+                if (!file.empty())
+                {
+                    HANDLE f = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                             nullptr, OPEN_EXISTING, 0, nullptr);
+                    LARGE_INTEGER size{};
+                    bool exists = f != INVALID_HANDLE_VALUE;
+                    if (exists)
+                    {
+                        ::GetFileSizeEx(f, &size);
+                        ::CloseHandle(f);
+                    }
+                    check("MP4 存在且非空", exists && size.QuadPart > 1000);
+                    printf("       %ls (%lld 字节)\n", file.c_str(),
+                           static_cast<long long>(size.QuadPart));
+                    fflush(stdout);
+                }
+            }
+        }
+
+        ::CoUninitialize();
+        printf("\n== 结果：%d 项通过，%d 项失败 ==\n", pass, fail);
+        fflush(stdout);
+        return fail == 0 ? 0 : 1;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--input-test") != nullptr)
     {
         // 弹输入框，2 秒后自动取消（只为验证能弹出来且不崩）
