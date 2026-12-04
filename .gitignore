@@ -40,3 +40,5 @@ _vsdl/
 winsnip-winui/out/
 *.obj
 _vsdl18/
+generated/
+winsnip-winui/samples/*/generated/
