@@ -41,8 +41,11 @@ $project = (Resolve-Path $ProjectDir).Path
 $casdk = Join-Path $PSScriptRoot "..\_vsdl18"
 $winui = Join-Path $casdk "nuget\microsoft.windowsappsdk.winui.1.8.260803003"
 $tools = Join-Path $winui "tools\net472"
+
+# GenXbfPath 要「目录」，XamlCompiler 会自己找 <目录>\<arch>\GenXbf.dll
+$genxbfDir = Join-Path $winui "tools"
 $compiler = Join-Path $tools "XamlCompiler.exe"
-$genxbf = Join-Path $winui "tools\x64\GenXbf.dll"
+# GenXbfPath 要的是「tools 目录」，不是 GenXbf.dll 本身
 
 if (-not (Test-Path $compiler)) {
     throw "找不到 XamlCompiler.exe: $compiler"
@@ -55,6 +58,9 @@ if (-not (Test-Path $appPath)) {
 $gen = Join-Path $project "generated"
 if (Test-Path $gen) { Remove-Item $gen -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $gen | Out-Null
+# XamlIntermediateAssembly 会往这个子目录放东西
+New-Item -ItemType Directory -Force -Path (Join-Path $gen "intermediatexaml") | Out-Null
+$savedState = Join-Path $gen "XamlSaveStateFile.xml"
 
 # 两类 winmd 都要
 $refs = @()
@@ -84,7 +90,8 @@ $payload = @{
     EnableXBindDiagnostics  = $false
     CodeGenerationMode      = "CppWinRT"
     DisableXbfGeneration    = $false
-    GenXbfPath              = $genxbf
+    GenXbfPath              = $genxbfDir
+    SavedStateFile          = $savedState
 }
 
 $inputJson = Join-Path $gen "input.json"

@@ -11,6 +11,7 @@
 
 #include <string>
 
+#include "actions.h"
 #include "capture.h"
 #include "config.h"
 #include "region_picker.h"
@@ -93,15 +94,8 @@ inline ui::ctl::StackPanel MakeCapturePage()
         winrt::Windows::Foundation::IInspectable const&,
         winrt::Microsoft::UI::Xaml::Input::TappedRoutedEventArgs const&)
     {
-        std::wstring path;
-        if (do_capture_once(&path))
-        {
-            status.Text(L"已保存：" + path);
-        }
-        else
-        {
-            status.Text(L"已取消");
-        }
+        auto r = actions::capture_once();
+        status.Text(r.message);
         status.Foreground(fg2);
     });
 

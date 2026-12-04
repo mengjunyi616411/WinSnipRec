@@ -20,6 +20,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "input_box.h"
 #include "pipe_client.h"
 #include "main_window.h"
 
@@ -103,6 +104,25 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--input-test") != nullptr)
+    {
+        // 弹输入框，2 秒后自动取消（只为验证能弹出来且不崩）
+        printf("[input] showing input box...\n");
+        fflush(stdout);
+        ::SetTimer(nullptr, 1, 2000, [](HWND, UINT, UINT_PTR id, DWORD)
+        {
+            ::KillTimer(nullptr, id);
+            // 找输入框窗口并关掉
+            HWND h = ::FindWindowW(L"WinSnipRecInputBox", nullptr);
+            if (h) { ::PostMessageW(h, WM_CLOSE, 0, 0); }
+        });
+        std::wstring value = L"https://ghfast.top/";
+        bool ok = app::input_box(L"下载镜像", L"GitHub 下载加速前缀，留空则直连", value);
+        printf("[input] returned %s, value=%ls\n", ok ? "ok" : "cancelled", value.c_str());
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--ping") != nullptr)
     {
         // 测命名管道：ping / status / 或发任意一条扁平 JSON

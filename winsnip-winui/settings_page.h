@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "config.h"
+#include "input_box.h"
 #include "ui.h"
 
 namespace app
@@ -225,21 +226,65 @@ inline ui::ctl::Page MakeSettingsPage()
 
         // 镜像 / 代理是文本项，点一下在「有值 / 清空」之间切换。
         // 完整的文本编辑框以后再做（TextBox 需要 XamlControlsResources，见文档）。
-        auto mirrorLabel = ui::Caption(cfg.update_mirror.empty()
-                                           ? std::wstring_view(L"（直连）")
-                                           : std::wstring_view(cfg.update_mirror));
+        // 文本项：点按钮弹原生输入框（ctl::TextBox 在 unpackaged 下会崩）
+        auto mirrorBtn = ui::MakeButton(cfg.update_mirror.empty() ? L"（直连）"
+                                                                  : cfg.update_mirror);
+        mirrorBtn.Tapped([mirrorBtn, fg1](
+            winrt::Windows::Foundation::IInspectable const&,
+            winrt::Microsoft::UI::Xaml::Input::TappedRoutedEventArgs const&)
+        {
+            std::wstring value = settings().update_mirror;
+            if (!input_box(L"下载镜像", L"GitHub 下载加速前缀，留空则直连", value))
+            {
+                return;
+            }
+            settings().update_mirror = value;
+            settings().save();
+            // 更新按钮上的文字
+            if (auto border = mirrorBtn)
+            {
+                if (auto child = border.Child())
+                {
+                    if (auto tb = child.try_as<ui::ctl::TextBlock>())
+                    {
+                        tb.Text(value.empty() ? L"（直连）" : value);
+                    }
+                }
+            }
+        });
         box.Children().Append(ui::MakeSettingRow(
             L"下载镜像", L"GitHub 下载加速前缀，留空则直连",
-            ui::MakeButton(cfg.update_mirror.empty() ? L"直连" : L"已启用"),
-            fg1, fg2, divider).root);
+            mirrorBtn, fg1, fg2, divider).root);
 
-        auto proxyLabel = ui::Caption(cfg.update_proxy.empty()
-                                          ? std::wstring_view(L"（跟随系统）")
-                                          : std::wstring_view(cfg.update_proxy));
+        auto proxyBtn = ui::MakeButton(cfg.update_proxy.empty() ? L"（跟随系统）"
+                                                                 : cfg.update_proxy);
+        proxyBtn.Tapped([proxyBtn](
+            winrt::Windows::Foundation::IInspectable const&,
+            winrt::Microsoft::UI::Xaml::Input::TappedRoutedEventArgs const&)
+        {
+            std::wstring value = settings().update_proxy;
+            if (!input_box(L"网络代理",
+                           L"留空跟随系统代理；direct 强制直连；也可填 http://127.0.0.1:7890",
+                           value))
+            {
+                return;
+            }
+            settings().update_proxy = value;
+            settings().save();
+            if (auto border = proxyBtn)
+            {
+                if (auto child = border.Child())
+                {
+                    if (auto tb = child.try_as<ui::ctl::TextBlock>())
+                    {
+                        tb.Text(value.empty() ? L"（跟随系统）" : value);
+                    }
+                }
+            }
+        });
         box.Children().Append(ui::MakeSettingRow(
             L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连",
-            ui::MakeButton(cfg.update_proxy.empty() ? L"跟随系统" : L"已设置"),
-            fg1, fg2, divider).root);
+            proxyBtn, fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"检查更新", L"尚未检查",
@@ -322,21 +367,51 @@ inline ui::ctl::Page MakeSettingsPage()
     {
         auto box = ui::ctl::StackPanel();
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"截图", L"任意界面按下即开始框选",
-            ui::MakeButton(cfg.hotkey_snip), fg1, fg2, divider).root);
+        // 一个可编辑的热键项：点按钮弹输入框，改完立即存盘
+        auto hotkeyRow = [&](std::wstring const& title, std::wstring const& subtitle,
+                             std::wstring& target) -> ui::xaml::UIElement
+        {
+            auto btn = ui::MakeButton(target);
+            std::wstring* tgt = &target;
+            btn.Tapped([btn, tgt](
+                winrt::Windows::Foundation::IInspectable const&,
+                winrt::Microsoft::UI::Xaml::Input::TappedRoutedEventArgs const&)
+            {
+                std::wstring value = *tgt;
+                if (!input_box(L"设置快捷键",
+                               L"格式：Ctrl+Alt+S（修饰键 Ctrl/Alt/Shift/Win，主键 A-Z/0-9/F1-F24）",
+                               value))
+                {
+                    return;
+                }
+                if (value.empty())
+                {
+                    return;
+                }
+                *tgt = value;
+                settings().save();
+                if (auto border = btn)
+                {
+                    if (auto child = border.Child())
+                    {
+                        if (auto tb = child.try_as<ui::ctl::TextBlock>())
+                        {
+                            tb.Text(value);
+                        }
+                    }
+                }
+            });
+            return ui::MakeSettingRow(title, subtitle, btn, fg1, fg2, divider).root;
+        };
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"录屏", L"任意界面按下即开始框选",
-            ui::MakeButton(cfg.hotkey_record), fg1, fg2, divider).root);
-
-        box.Children().Append(ui::MakeSettingRow(
-            L"暂停 / 继续", L"录制过程中生效",
-            ui::MakeButton(cfg.hotkey_pause), fg1, fg2, divider).root);
-
-        box.Children().Append(ui::MakeSettingRow(
-            L"停止", L"录制过程中生效",
-            ui::MakeButton(cfg.hotkey_stop), fg1, fg2, divider).root);
+        box.Children().Append(hotkeyRow(L"截图", L"任意界面按下即开始框选", cfg.hotkey_snip));
+        box.Children().Append(hotkeyRow(L"录屏", L"任意界面按下即开始框选", cfg.hotkey_record));
+        box.Children().Append(hotkeyRow(L"暂停 / 继续", L"录制过程中生效", cfg.hotkey_pause));
+        box.Children().Append(hotkeyRow(L"停止", L"录制过程中生效", cfg.hotkey_stop));
+        auto hotkeyHint = ui::Caption(L"改完重启程序生效（热键在启动时注册）");
+        hotkeyHint.Foreground(fg2);
+        hotkeyHint.Margin({ 0, ui::theme::space_8, 0, 0 });
+        box.Children().Append(hotkeyHint);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }

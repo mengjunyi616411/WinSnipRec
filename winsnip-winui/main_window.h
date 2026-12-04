@@ -25,9 +25,12 @@
 
 #include "nav.h"
 #include "ui.h"
+#include "actions.h"
 #include "capture_page.h"
+#include "hotkeys.h"
 #include "record_page.h"
 #include "settings_page.h"
+#include "tray.h"
 
 namespace app
 {
@@ -302,6 +305,16 @@ inline void CreateMainWindowImpl()
                 only.Children().Append(ic);
             }
 
+            if (level >= 6)
+            {
+                auto tb = ui::ctl::TextBox();
+                tb.Text(L"https://ghfast.top/");
+                tb.PlaceholderText(L"输入镜像地址");
+                tb.Height(ui::theme::control_height);
+                tb.Width(240);
+                only.Children().Append(tb);
+            }
+
             if (level >= 4)
             {
                 auto bd = ui::ctl::Border();
@@ -332,6 +345,51 @@ inline void CreateMainWindowImpl()
     }
     window.Activate();
     g_window = window;
+
+    // ============ 全局热键 ============
+    // 热键回调跑在热键线程，调的都是不碰 UI 的动作，所以安全
+    static HotkeyManager hotkeys;
+    if (hotkeys.start())
+    {
+        auto& cfg2 = settings();
+        std::vector<HotkeyManager::Binding> binds = {
+            { 1, cfg2.hotkey_snip,
+              [] { auto r = actions::capture_once(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+            { 2, cfg2.hotkey_record,
+              [] { auto r = actions::start_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+            { 3, cfg2.hotkey_pause,
+              [] { auto r = actions::toggle_pause(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+            { 4, cfg2.hotkey_stop,
+              [] { auto r = actions::stop_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+        };
+        int n = hotkeys.bind(binds);
+        printf("[shell] hotkeys registered %d/4", n);
+        for (auto const& f : hotkeys.failed())
+        {
+            printf("  failed:");
+            wprintf(L"%ls", f.c_str());
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    else
+    {
+        printf("[shell] hotkey thread failed to start\n");
+        fflush(stdout);
+    }
+
+    // ============ 托盘 ============
+    static TrayIcon tray;
+    tray.set_callbacks(TrayIcon::Callbacks{
+        [] { if (auto w = g_window) { w.Activate(); } },
+        [] { actions::capture_once(); },
+        [] { actions::start_recording(); },
+        [] { actions::toggle_pause(); },
+        [] { actions::stop_recording(); },
+        [] { ::PostQuitMessage(0); } });
+    bool trayOk = tray.start(L"WinSnipRec");
+    printf("[shell] tray icon: %s\n", trayOk ? "ok" : "failed");
+    fflush(stdout);
 }
 
 }  // namespace detail
