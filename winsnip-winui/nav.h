@@ -7,9 +7,17 @@
 //
 // 视觉照 WinUI 3 的 NavigationView：
 //   项高 40，圆角 4，选中时左侧 3px 指示条 + 半透明底
+//
+// ⚠ 悬停高亮为什么没有：
+//   一开始用 PointerEntered/PointerExited 里改 Background 来做，结果那是死循环 ——
+//   改 Background 让元素的命中测试失效 → 触发 PointerExited（恢复背景）→
+//   背景恢复后又能命中 → 触发 PointerEntered → …… 每轮都新建 SolidColorBrush，
+//   内存 20 秒内从 63 MB 涨到 289 MB，随后 0xC0000005 崩在 shell.exe 内部。
+//   要做悬停效果得用 VisualStateManager，或者 PointerMoved + 时间节流，
+//   不能在指针事件里同步改 Background。
 #pragma once
 
-#include <functional>
+#include <string>
 #include <vector>
 
 #include "ui.h"
@@ -31,8 +39,7 @@ inline NavItem MakeNavItem(std::wstring_view key, std::wstring_view label,
                            std::wstring_view glyph,
                            ui::media::Brush const& fg_normal,
                            ui::media::Brush const& fg_selected,
-                           ui::media::Brush const& accent,
-                           ui::media::Brush const& hover_bg)
+                           ui::media::Brush const& accent)
 {
     NavItem item;
     item.key = std::wstring(key);
@@ -87,34 +94,15 @@ inline NavItem MakeNavItem(std::wstring_view key, std::wstring_view label,
     border.CornerRadius({ ui::theme::radius_control, ui::theme::radius_control,
                           ui::theme::radius_control, ui::theme::radius_control });
     border.Margin({ ui::theme::space_4, 1, ui::theme::space_4, 1 });
-    border.Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush{
-        winrt::Windows::UI::Colors::Transparent() });
+    // 必须给非 null 背景，否则 Border 不参与命中测试，Tapped 收不到
+    border.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
     border.Child(grid);
     item.root = border;
-
-    // 悬停高亮
-    auto normal_bg = ui::Brush(winrt::Windows::UI::Colors::Transparent());
-    border.PointerEntered([border, hover_bg, indicator_state = item.indicator]
-                          (auto const&, auto const&)
-    {
-        if (indicator_state.Opacity() < 0.5)
-        {
-            border.Background(hover_bg);
-        }
-    });
-    border.PointerExited([border, normal_bg, indicator_state = item.indicator]
-                         (auto const&, auto const&)
-    {
-        if (indicator_state.Opacity() < 0.5)
-        {
-            border.Background(normal_bg);
-        }
-    });
 
     return item;
 }
 
-// 设置选中态
+// 设置选中态。注意：只在点击时调一次，不要在指针事件里反复调。
 inline void SetNavSelected(NavItem& item, bool selected,
                            ui::media::Brush const& fg_normal,
                            ui::media::Brush const& fg_selected,

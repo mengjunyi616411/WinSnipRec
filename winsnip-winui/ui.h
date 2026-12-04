@@ -240,12 +240,10 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
         txt.Foreground(Brush(winrt::Windows::UI::Colors::White()));
     }
 
-    auto hb = Brightness(hover_bg, b.Background(),
-                         winrt::Windows::UI::Color{ 255, 0x3A, 0x3A, 0x3A });
-    auto nb = b.Background();
-    b.PointerEntered([b, hb](auto const&, auto const&) { b.Background(hb); });
-    b.PointerExited([b, nb](auto const&, auto const&) { b.Background(nb); });
-
+    // 注意：这里原来注册了 PointerEntered/PointerExited 来改 Background 做悬停高亮，
+    // 但那会让命中测试失效 -> 触发 PointerExited -> 恢复背景 -> 又触发 PointerEntered，
+    // 形成死循环，每次循环新建画刷，内存 20 秒内从 63 MB 涨到 289 MB 后 0xC0000005 崩。
+    // 悬停效果以后用 VisualStateManager 或 PointerMoved 节流来实现。
     return b;
 }
 

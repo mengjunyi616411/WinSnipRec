@@ -50,46 +50,6 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
 
     void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const&) try
     {
-        // NavigationView 的默认模板会引用 TabView 系列的画刷，
-        // 而 unpackaged 的 C++ 应用里这些资源不在默认字典中，
-        // 不补就会抛 0x802B000A Cannot find a Resource ... TabViewButtonBackground。
-        // 这里给一套透明兜底值 —— 视觉上和 WinUI 默认几乎无差别。
-        try
-        {
-            auto r = Resources();
-            auto put = [&](winrt::hstring const& key)
-            {
-                if (!r.HasKey(winrt::box_value(key)))
-                {
-                    r.Insert(winrt::box_value(key),
-                             winrt::Microsoft::UI::Xaml::Media::SolidColorBrush{
-                                 winrt::Windows::UI::Colors::Transparent() });
-                }
-            };
-            for (auto const& key : {
-                L"TabViewButtonBackground",
-                L"TabViewButtonBackgroundPointerOver",
-                L"TabViewButtonBackgroundPressed",
-                L"TabViewButtonBackgroundDisabled",
-                L"TabViewButtonForeground",
-                L"TabViewButtonForegroundPointerOver",
-                L"TabViewButtonForegroundPressed",
-                L"TabViewButtonForegroundDisabled",
-                L"TabViewItemHeaderBackground",
-                L"TabViewItemHeaderBackgroundSelected",
-            })
-            {
-                put(key);
-            }
-            printf("[shell] resource fallbacks injected\n");
-            fflush(stdout);
-        }
-        catch (winrt::hresult_error const& e)
-        {
-            printf("[shell] fallback inject failed 0x%08X\n", static_cast<unsigned>(e.code()));
-            fflush(stdout);
-        }
-
         app::CreateMainWindow();
         // 关键：窗口必须由 App 成员持有。只放全局 inline 变量时，
         // 15 秒左右 GC 会连窗口一起回收（现象：窗口自己消失，退出码为空）。

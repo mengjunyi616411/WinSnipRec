@@ -18,6 +18,8 @@
 
 #include <shellapi.h>
 
+#include <cstdio>
+
 #include <vector>
 
 #include "nav.h"
@@ -151,7 +153,7 @@ inline void CreateMainWindowImpl()
     auto addItem = [&](std::wstring_view key, std::wstring_view label,
                        std::wstring_view glyph, ui::xaml::UIElement panel)
     {
-        auto it = MakeNavItem(key, label, glyph, fg2, fg1, accent, hoverBg);
+        auto it = MakeNavItem(key, label, glyph, fg2, fg1, accent);
         itemsBox.Children().Append(it.root);
         entries.push_back(Entry{ std::wstring(key), it, panel });
     };
@@ -162,7 +164,7 @@ inline void CreateMainWindowImpl()
 
     // 「打开保存文件夹」不是页面，点了直接开目录
     {
-        auto it = MakeNavItem(L"folder", L"打开保存文件夹", L"\uE838", fg2, fg1, accent, hoverBg);
+        auto it = MakeNavItem(L"folder", L"打开保存文件夹", L"\uE838", fg2, fg1, accent);
         itemsBox.Children().Append(it.root);
         entries.push_back(Entry{ L"folder", it, nullptr });
     }
@@ -196,7 +198,21 @@ inline void CreateMainWindowImpl()
             }
             if (e.key == L"settings")
             {
-                state->host.Children().Append(MakeSettingsPage());
+                wchar_t sbuf[8]{};
+                bool noSettings =
+                    ::GetEnvironmentVariableW(L"WINSNIPREC_NO_SETTINGS", sbuf, 8) > 0;
+                if (noSettings)
+                {
+                    auto ph = ui::ctl::StackPanel();
+                    ph.Padding({ ui::theme::space_32, ui::theme::space_32,
+                                 ui::theme::space_32, ui::theme::space_32 });
+                    ph.Children().Append(ui::Title(L"设置（占位）"));
+                    state->host.Children().Append(ph);
+                }
+                else
+                {
+                    state->host.Children().Append(MakeSettingsPage());
+                }
             }
             else if (e.panel)
             {
@@ -230,6 +246,74 @@ inline void CreateMainWindowImpl()
         DWORD n = ::GetEnvironmentVariableW(L"WINSNIPREC_START_PAGE", buf, 64);
         std::wstring start = (n > 0) ? std::wstring(buf) : L"capture";
         select(start);
+    }
+
+    // 最小模式：WINSNIPREC_MINIMAL=1 时只放一个 TextBlock，用来排查崩溃
+    {
+        wchar_t mbuf[8]{};
+        bool minimal = ::GetEnvironmentVariableW(L"WINSNIPREC_MINIMAL", mbuf, 8) > 0;
+        // level 5 = 走真实布局（自建导航），只是把设置页换成占位，便于区分是导航还是设置页
+        if (minimal && mbuf[0] == L'5')
+        {
+            minimal = false;
+        }
+        if (minimal)
+        {
+            // 分级排查：MINIMAL=1 只有文字；2 加 Grid+Rectangle；3 加 FontIcon；4 加 Border 圆角
+            auto only = ui::ctl::StackPanel();
+            only.Background(windowBg);
+            auto t1 = ui::Title(L"最小模式");
+            t1.Foreground(fg1);
+            only.Children().Append(t1);
+
+            int level = 1;
+            if (mbuf[0] >= L'0' && mbuf[0] <= L'9') { level = mbuf[0] - L'0'; }
+
+            if (level >= 2)
+            {
+                auto g = ui::ctl::Grid();
+                g.Height(40);
+                ui::ctl::ColumnDefinition c0; c0.Width(ui::xaml::GridLength{ 0, ui::xaml::GridUnitType::Auto });
+                ui::ctl::ColumnDefinition c1; c1.Width(ui::xaml::GridLength{ 1, ui::xaml::GridUnitType::Star });
+                g.ColumnDefinitions().Append(c0);
+                g.ColumnDefinitions().Append(c1);
+                auto r = ui::shapes::Rectangle();
+                r.Width(3); r.Height(16); r.Fill(accent);
+                ui::ctl::Grid::SetColumn(r, 0);
+                g.Children().Append(r);
+                auto lbl = ui::Body(L"Grid + Rectangle");
+                lbl.Foreground(fg1);
+                ui::ctl::Grid::SetColumn(lbl, 1);
+                g.Children().Append(lbl);
+                only.Children().Append(g);
+            }
+
+            if (level >= 3)
+            {
+                auto ic = ui::ctl::FontIcon();
+                ic.Glyph(L"\uE722");
+                ic.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
+                ic.FontSize(ui::theme::icon_standard);
+                ic.Foreground(fg2);
+                only.Children().Append(ic);
+            }
+
+            if (level >= 4)
+            {
+                auto bd = ui::ctl::Border();
+                bd.CornerRadius({ 4, 4, 4, 4 });
+                bd.Background(ui::Brush(c.card_bg));
+                bd.Height(40);
+                bd.Child(ui::Body(L"Border + CornerRadius"));
+                only.Children().Append(bd);
+            }
+
+            shell = ui::ctl::Grid();
+            shell.Background(windowBg);
+            shell.Children().Append(only);
+            printf("[shell] MINIMAL mode level=%d\n", level);
+            fflush(stdout);
+        }
     }
 
     // ============ 窗口 ============
