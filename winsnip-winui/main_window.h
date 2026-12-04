@@ -1,21 +1,32 @@
-// main_window.h —— 主窗口：左侧 NavigationView + 右侧内容区
+// main_window.h —— 主窗口：自建左侧导航 + 右侧内容区
 //
 // 对应 Python 版的 winsnip/ui/main_window.py。
 // 导航项：截图 / 录屏 / 设置 / 打开保存文件夹。
 //
-// 用函数而不是自定义类：WinUI 的 Page / Window 都是 WinRT 类型，
-// 自定义子类要过 winrt::make + IDL，这里不需要那么重。
+// 不用 NavigationView —— 见 nav.h 顶部说明。整块布局：
+//
+//   ┌──────────┬────────────────────────────┐
+//   │ 标题      │                            │
+//   │ ─────    │                            │
+//   │ • 截图   │        内容区               │
+//   │   录屏    │                            │
+//   │   设置    │                            │
+//   │          │                            │
+//   │ 版本号    │                            │
+//   └──────────┴────────────────────────────┘
 #pragma once
 
 #include <shellapi.h>
 
+#include <vector>
+
+#include "nav.h"
 #include "ui.h"
 #include "settings_page.h"
 
 namespace app
 {
 
-// 窗口要活到进程结束，放一个文件级静态变量里
 inline winrt::Microsoft::UI::Xaml::Window g_window{ nullptr };
 
 namespace detail
@@ -23,40 +34,84 @@ namespace detail
 
 inline void CreateMainWindowImpl()
 {
-    winrt::Microsoft::UI::Xaml::Window window;
-    window.Title(L"WinSnipRec");
-
     auto c = ui::theme::dark();
     auto fg1 = ui::Brush(c.text_primary);
     auto fg2 = ui::Brush(c.text_secondary);
+    auto accent = ui::Brush(c.accent);
+    auto windowBg = ui::Brush(c.window_bg);
+    auto cardBg = ui::Brush(c.card_bg);
+    auto navBg = ui::Brush(ui::theme::rgb(0x27, 0x27, 0x27));         // 左栏比内容区略深
+    auto hoverBg = ui::Brush(ui::theme::rgb(0x33, 0x33, 0x33));
+    auto selBg = ui::Brush(ui::theme::rgb(0x3A, 0x3A, 0x3A));
 
-    // ---- 左侧导航 ----
-    auto nav = ui::ctl::NavigationView();
-    nav.PaneDisplayMode(ui::ctl::NavigationViewPaneDisplayMode::Left);
-    nav.IsBackButtonVisible(ui::ctl::NavigationViewBackButtonVisible::Collapsed);
-    nav.IsSettingsVisible(false);   // 自己加一项，才能中文化
-    nav.IsPaneOpen(true);
-    nav.OpenPaneLength(220);
+    // ============ 整体：左栏 + 右内容 ============
+    auto shell = ui::ctl::Grid();
+    shell.Background(windowBg);
 
-    auto makeItem = [](std::wstring_view label, std::wstring_view glyph)
-    {
-        auto mi = ui::ctl::NavigationViewItem();
-        mi.Content(winrt::box_value(winrt::hstring(label)));
+    ui::xaml::GridLength autoL{ 0, ui::xaml::GridUnitType::Auto };
+    ui::xaml::GridLength starL{ 1, ui::xaml::GridUnitType::Star };
+    ui::ctl::ColumnDefinition colNav; colNav.Width(ui::xaml::GridLength{ 220, ui::xaml::GridUnitType::Pixel });
+    ui::ctl::ColumnDefinition colBody; colBody.Width(starL);
+    shell.ColumnDefinitions().Append(colNav);
+    shell.ColumnDefinitions().Append(colBody);
 
-        auto icon = ui::ctl::FontIcon();
-        icon.Glyph(winrt::hstring(glyph));
-        icon.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
-        icon.FontSize(ui::theme::icon_standard);
-        mi.Icon(icon);
-        return mi;
-    };
+    // ============ 左栏 ============
+    auto navPanel = ui::ctl::Grid();
+    navPanel.Background(navBg);
 
-    nav.MenuItems().Append(makeItem(L"截图", L"\uE722"));           // Camera
-    nav.MenuItems().Append(makeItem(L"录屏", L"\uE714"));           // Record
-    nav.MenuItems().Append(makeItem(L"设置", L"\uE713"));           // Settings
-    nav.MenuItems().Append(makeItem(L"打开保存文件夹", L"\uE838"));  // FolderOpen
+    ui::xaml::GridLength autoR{ 0, ui::xaml::GridUnitType::Auto };
+    ui::ctl::RowDefinition r0; r0.Height(autoR);   // 标题
+    ui::ctl::RowDefinition r1; r1.Height(autoR);   // 分隔
+    ui::ctl::RowDefinition r2; r2.Height(starL);   // 导航项
+    ui::ctl::RowDefinition r3; r3.Height(autoR);   // 版本号
+    navPanel.RowDefinitions().Append(r0);
+    navPanel.RowDefinitions().Append(r1);
+    navPanel.RowDefinitions().Append(r2);
+    navPanel.RowDefinitions().Append(r3);
 
-    // ---- 占位页 ----
+    // 标题
+    auto titleBox = ui::ctl::TextBlock();
+    titleBox.Text(L"WinSnipRec");
+    titleBox.FontSize(ui::theme::font_subtitle);
+    titleBox.FontWeight(winrt::Windows::UI::Text::FontWeight{ 600 });
+    titleBox.Foreground(fg1);
+    titleBox.Margin({ ui::theme::space_16, ui::theme::space_20,
+                      ui::theme::space_16, ui::theme::space_12 });
+    ui::ctl::Grid::SetRow(titleBox, 0);
+    navPanel.Children().Append(titleBox);
+
+    // 分隔线
+    auto sep = ui::shapes::Rectangle();
+    sep.Height(1);
+    sep.Fill(ui::Brush(c.separator));
+    sep.Margin({ ui::theme::space_12, 0, ui::theme::space_12, ui::theme::space_8 });
+    ui::ctl::Grid::SetRow(sep, 1);
+    navPanel.Children().Append(sep);
+
+    // 导航项
+    auto itemsBox = ui::ctl::StackPanel();
+    itemsBox.Padding({ 0, ui::theme::space_4, 0, 0 });
+    ui::ctl::Grid::SetRow(itemsBox, 2);
+    navPanel.Children().Append(itemsBox);
+
+    // 版本号
+    auto ver = ui::Caption(L"1.5.0-beta.2 · WinUI 3 骨架");
+    ver.Foreground(fg2);
+    ver.Margin({ ui::theme::space_16, ui::theme::space_8,
+                 ui::theme::space_16, ui::theme::space_16 });
+    ui::ctl::Grid::SetRow(ver, 3);
+    navPanel.Children().Append(ver);
+
+    ui::ctl::Grid::SetColumn(navPanel, 0);
+    shell.Children().Append(navPanel);
+
+    // ============ 右内容 ============
+    auto host = ui::ctl::Grid();
+    host.Background(windowBg);
+    ui::ctl::Grid::SetColumn(host, 1);
+    shell.Children().Append(host);
+
+    // ============ 页面 ============
     auto makePlaceholder = [&](std::wstring_view title, std::wstring_view desc)
     {
         auto sp = ui::ctl::StackPanel();
@@ -83,58 +138,105 @@ inline void CreateMainWindowImpl()
         L"截图", L"框选屏幕区域、窗口或全屏，保存为 PNG 或复制到剪贴板。");
     auto recordPanel = makePlaceholder(
         L"录屏", L"框选区域、窗口或全屏录制，输出 H.264 MP4。");
-    auto settingsPanel = makePlaceholder(
-        L"设置", L"（先放占位，单独验证 SettingsPage 是否稳定）");
 
-    auto host = ui::ctl::Grid();
-    host.Children().Append(capturePanel);
-    nav.Content(host);
-
-    // 注意：lambda 捕获 nav / host / 页面，生命周期跟随 nav，
-    // 只要窗口还活着就没问题。
-    nav.SelectionChanged([nav, host, capturePanel, recordPanel, settingsPanel]
-                         (auto const&, auto const&)
+    // ============ 导航项 ============
+    struct Entry
     {
-        auto idx = nav.SelectedItem().try_as<ui::ctl::NavigationViewItem>();
-        if (!idx)
-        {
-            return;
-        }
-        auto label = winrt::unbox_value<winrt::hstring>(idx.Content());
+        std::wstring key;
+        NavItem item;
+        ui::xaml::UIElement panel;
+    };
+    std::vector<Entry> entries;
 
-        host.Children().Clear();
-        if (label == L"设置")
-        {
-            // 每次新建，避免同一个 UIElement 被两个父容器抢
-            host.Children().Append(settingsPanel);
-        }
-        else if (label == L"录屏")
-        {
-            host.Children().Append(recordPanel);
-        }
-        else if (label == L"打开保存文件夹")
-        {
-            host.Children().Append(capturePanel);
-            nav.SelectedItem(nav.MenuItems().GetAt(0));
-            ::ShellExecuteW(nullptr, L"open",
-                            L"C:\\Users\\Administrator\\Videos\\录制",
-                            nullptr, nullptr, SW_SHOWNORMAL);
-        }
-        else
-        {
-            host.Children().Append(capturePanel);
-        }
-    });
+    auto addItem = [&](std::wstring_view key, std::wstring_view label,
+                       std::wstring_view glyph, ui::xaml::UIElement panel)
+    {
+        auto it = MakeNavItem(key, label, glyph, fg2, fg1, accent, hoverBg);
+        itemsBox.Children().Append(it.root);
+        entries.push_back(Entry{ std::wstring(key), it, panel });
+    };
 
-    nav.SelectedItem(nav.MenuItems().GetAt(0));
-    window.Content(nav);
+    addItem(L"capture", L"截图", L"\uE722", capturePanel);
+    addItem(L"record", L"录屏", L"\uE714", recordPanel);
+    addItem(L"settings", L"设置", L"\uE713", nullptr);   // 设置页按需新建
+
+    // 「打开保存文件夹」不是页面，点了直接开目录
+    {
+        auto it = MakeNavItem(L"folder", L"打开保存文件夹", L"\uE838", fg2, fg1, accent, hoverBg);
+        itemsBox.Children().Append(it.root);
+        entries.push_back(Entry{ L"folder", it, nullptr });
+    }
+
+    // ============ 选中逻辑 ============
+    // 用 shared_ptr 装一个可被多个 lambda 共享的状态
+    struct State
+    {
+        std::wstring current;
+        ui::ctl::Grid host{ nullptr };
+        std::vector<Entry>* entries{ nullptr };
+    };
+    auto state = std::make_shared<State>();
+    state->host = host;
+    state->entries = &entries;
+
+    auto select = [state, fg1, fg2, selBg](std::wstring const& key)
+    {
+        for (auto& e : *state->entries)
+        {
+            SetNavSelected(e.item, e.key == key, fg2, fg1, selBg);
+        }
+        state->current = key;
+
+        state->host.Children().Clear();
+        for (auto& e : *state->entries)
+        {
+            if (e.key != key)
+            {
+                continue;
+            }
+            if (e.key == L"settings")
+            {
+                state->host.Children().Append(MakeSettingsPage());
+            }
+            else if (e.panel)
+            {
+                state->host.Children().Append(e.panel);
+            }
+            break;
+        }
+    };
+
+    for (auto& e : entries)
+    {
+        auto key = e.key;
+        e.item.root.Tapped([select, key](auto const&, auto const&)
+        {
+            if (key == L"folder")
+            {
+                ::ShellExecuteW(nullptr, L"open",
+                                L"C:\\Users\\Administrator\\Videos\\录制",
+                                nullptr, nullptr, SW_SHOWNORMAL);
+                return;
+            }
+            select(key);
+        });
+        // 让 Border 可被命中
+        e.item.root.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
+    }
+
+    // 默认选中「截图」
+    select(L"capture");
+
+    // ============ 窗口 ============
+    winrt::Microsoft::UI::Xaml::Window window;
+    window.Title(L"WinSnipRec");
+    window.Content(shell);
 
     if (auto aw = window.AppWindow())
     {
         aw.Resize({ 1100, 780 });
         aw.Title(L"WinSnipRec — WinUI 3 骨架");
     }
-
     window.Activate();
     g_window = window;
 }
@@ -146,7 +248,6 @@ inline void CreateMainWindow()
     detail::CreateMainWindowImpl();
 }
 
-// 让调用方把窗口存进自己的成员里，避免全局静态变量的生命周期问题
 inline winrt::Microsoft::UI::Xaml::Window& LastWindow()
 {
     return g_window;

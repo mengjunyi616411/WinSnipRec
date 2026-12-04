@@ -14,6 +14,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 
@@ -28,6 +29,7 @@ namespace ui
 namespace ctl = winrt::Microsoft::UI::Xaml::Controls;
 namespace xaml = winrt::Microsoft::UI::Xaml;
 namespace media = winrt::Microsoft::UI::Xaml::Media;
+namespace shapes = winrt::Microsoft::UI::Xaml::Shapes;
 // theme.h 里是全局 namespace theme，这里做个别名让 ui::theme:: 也能用
 namespace theme = ::theme;
 
