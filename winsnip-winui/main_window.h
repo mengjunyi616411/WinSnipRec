@@ -25,14 +25,15 @@
 #include <vector>
 
 #include "actions.h"
-#include "capture_page.h"
 #include "command_bar.h"
 #include "config.h"
 #include "hotkey_hint.h"
 #include "hotkeys.h"
 #include "pipe_client.h"
+#include "recorder_service.h"
 #include "popup_menu.h"
 #include "settings_page.h"
+#include "startup.h"
 #include "title_bar.h"
 #include "tray.h"
 #include "ui.h"
@@ -74,18 +75,77 @@ inline std::wstring_view audio_glyph(bool mic_on, bool loop_on)
     return L"\uE720";
 }
 
-// 弹设置窗口
+// 给窗口加 DWM 圆角（Win11 的 Fluent 圆角）
+inline void apply_round_corners(winrt::Microsoft::UI::Xaml::Window const& w)
+{
+    HWND hwnd = hwnd_of(w);
+    if (!hwnd)
+    {
+        return;
+    }
+    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+    constexpr DWORD kCornerPreference = 33;
+    constexpr int kRound = 2;
+    int value = kRound;
+    auto dwm = ::LoadLibraryW(L"dwmapi.dll");
+    if (!dwm)
+    {
+        return;
+    }
+    using PfnSet = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+    auto fn = reinterpret_cast<PfnSet>(::GetProcAddress(dwm, "DwmSetWindowAttribute"));
+    if (fn)
+    {
+        fn(hwnd, kCornerPreference, &value, sizeof(value));
+    }
+}
+
+// 弹设置窗口：自绘标题栏 + 圆角，和主窗口同一套视觉
 inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner)
 {
+    auto c = ui::theme::dark();
+
+    auto root = ui::ctl::Grid();
+    root.Background(ui::Brush(c.window_bg));
+
+    ui::ctl::RowDefinition r0;
+    r0.Height(ui::xaml::GridLength{ 44, ui::xaml::GridUnitType::Pixel });
+    ui::ctl::RowDefinition r1;
+    r1.Height(ui::xaml::GridLength{ 1, ui::xaml::GridUnitType::Star });
+    root.RowDefinitions().Append(r0);
+    root.RowDefinitions().Append(r1);
+
     winrt::Microsoft::UI::Xaml::Window w;
     w.Title(L"设置");
+
+    auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);
+    auto tb = MakeTitleBar(
+        L"设置", L"", c.text_primary,
+        ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
+        [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
+        [] {},
+        [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } });
+    ui::ctl::Grid::SetRow(tb.root, 0);
+    root.Children().Append(tb.root);
+
     auto page = MakeSettingsPage();
-    w.Content(page);
+    ui::ctl::Grid::SetRow(page, 1);
+    root.Children().Append(page);
+
+    w.Content(root);
     if (auto aw = w.AppWindow())
     {
         aw.Resize({ 900, 720 });
+        if (auto tb2 = aw.TitleBar())
+        {
+            tb2.ExtendsContentIntoTitleBar(true);
+        }
     }
+    w.SetTitleBar(tb.drag_area);
+
+    apply_round_corners(w);
     w.Activate();
+
     // 让独立窗口活到进程结束（和主窗口一样，需要有人持有）
     static std::vector<winrt::Microsoft::UI::Xaml::Window> keep;
     keep.push_back(w);
@@ -279,7 +339,8 @@ inline void CreateMainWindowImpl()
         std::vector<MenuItem> items = {
             MenuItem{ 1, L"设置…", false, false, true },
             MenuItem{ 2, L"打开保存文件夹", false, false, true },
-            MenuItem{ 3, L"开机自动启动", false, false, true },
+            MenuItem{ 3, L"开机自动启动", startup::is_enabled(), false, true },
+            MenuItem{ 6, L"启动录制服务", false, false, true },
             MenuItem{ 0, L"", false, true, false },
             MenuItem{ 4, L"关于", false, false, true },
             MenuItem{ 5, L"退出", false, false, true },
@@ -293,9 +354,47 @@ inline void CreateMainWindowImpl()
             ::ShellExecuteW(nullptr, L"open", cfg.image_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case 3:
-            printf("[main] 开机自启：和 Python 版共用同一个注册表项，此处暂未接\n");
+        {
+            auto [ok, msg] = startup::toggle();
+            printf("[main] 开机自启 %s：", ok ? "ok" : "FAILED");
+            wprintf(L"%ls\n", msg.c_str());
             fflush(stdout);
+            // 结果用消息框说清楚（托盘气泡没开时看不见）
+            wchar_t text[1024]{};
+            swprintf_s(text, L"%ls\n\n当前状态：%ls",
+                       msg.c_str(), startup::describe().c_str());
+            ::MessageBoxW(hwnd, text, L"开机自动启动",
+                          MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
             break;
+        }
+        case 6:
+        {
+            if (ipc::service_alive())
+            {
+                ::MessageBoxW(hwnd, L"录制服务已经在跑了。", L"启动录制服务",
+                              MB_OK | MB_ICONINFORMATION);
+                break;
+            }
+            std::wstring err;
+            bool ok = spawn_recorder_service(&err);
+            if (ok)
+            {
+                ::Sleep(1200);
+                ok = ipc::service_alive();
+            }
+            if (ok)
+            {
+                ::MessageBoxW(hwnd, L"录制服务已启动，可以用「新建」开始录屏。",
+                              L"启动录制服务", MB_OK | MB_ICONINFORMATION);
+            }
+            else
+            {
+                wchar_t text[1024]{};
+                swprintf_s(text, L"启动失败：%ls", err.c_str());
+                ::MessageBoxW(hwnd, text, L"启动录制服务", MB_OK | MB_ICONWARNING);
+            }
+            break;
+        }
         case 4:
             ::MessageBoxW(hwnd,
                           L"WinSnipRec（C++/WinUI 3 原型）\n\n"

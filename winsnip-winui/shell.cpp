@@ -20,6 +20,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "startup.h"
 #include "input_box.h"
 #include "pipe_client.h"
 #include "main_window.h"
@@ -113,6 +114,29 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--startup-test") != nullptr)
+    {
+        // 只读地验证 startup.h 的判断逻辑，不改注册表
+        printf("== startup 状态 ==\n");
+        wprintf(L"  本程序应注册为 : %ls\n", app::startup::startup_command().c_str());
+        auto stored = app::startup::registered_command();
+        wprintf(L"  注册表里实际是 : %ls\n", stored.empty() ? L"（不存在）" : stored.c_str());
+        printf("  is_enabled     : %s\n", app::startup::is_enabled() ? "true" : "false");
+        printf("  is_current     : %s\n", app::startup::is_current() ? "true" : "false");
+        printf("  is_stale       : %s\n", app::startup::is_stale() ? "true" : "false");
+        if (!stored.empty())
+        {
+            wprintf(L"  其中可执行文件 : %ls\n",
+                    app::startup::executable_of(stored).c_str());
+            wprintf(L"  这个文件存在吗 : %ls\n",
+                    ::GetFileAttributesW(app::startup::executable_of(stored).c_str())
+                        == INVALID_FILE_ATTRIBUTES ? L"不存在" : L"存在");
+        }
+        wprintf(L"  describe()     : %ls\n", app::startup::describe().c_str());
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--selftest") != nullptr)
     {
         // 端到端自检：配置 -> 截图 -> 启服务 -> 录制 -> 停止 -> 校验
