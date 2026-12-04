@@ -28,6 +28,7 @@
 #include "capture_page.h"
 #include "command_bar.h"
 #include "config.h"
+#include "hotkey_hint.h"
 #include "hotkeys.h"
 #include "pipe_client.h"
 #include "popup_menu.h"
@@ -51,8 +52,7 @@ struct MainState
     std::wstring mode = L"camera";   // camera | video
     std::wstring shape = L"rectangle";
     winrt::Microsoft::UI::Xaml::Window window{ nullptr };
-    ui::ctl::TextBlock hint_line1{ nullptr };
-    ui::ctl::TextBlock hint_line2{ nullptr };
+    HotkeyHint hint;
     Segmented segmented;
     ui::ctl::Border shape_button{ nullptr };
     ui::ctl::Border audio_button{ nullptr };
@@ -191,20 +191,17 @@ inline void CreateMainWindowImpl()
         st->mode = (index == 1) ? L"video" : L"camera";
         settings().last_mode = st->mode;
         settings().save();
-        // 更新提示文字
-        if (st->hint_line1 && st->hint_line2)
+        // 更新提示（走 HotkeyHint 的 Fluent content transition）
+        auto& cfg0 = settings();
+        if (st->mode == L"video")
         {
-            auto& cfg = settings();
-            if (st->mode == L"video")
-            {
-                st->hint_line1.Text(L"按下 " + cfg.hotkey_record + L" 开始录屏");
-                st->hint_line2.Text(L"也可以点「新建」后框选区域");
-            }
-            else
-            {
-                st->hint_line1.Text(L"按下 " + cfg.hotkey_snip + L" 开始截图");
-                st->hint_line2.Text(L"也可以点「新建」后框选区域");
-            }
+            st->hint.set_hint(L"按下 {win} " + cfg0.hotkey_record + L" 开始录屏",
+                              L"也可以点「新建」后框选区域");
+        }
+        else
+        {
+            st->hint.set_hint(L"按下 {win} " + cfg0.hotkey_snip + L" 开始截图",
+                              L"也可以点「新建」后框选区域");
         }
     };
 
@@ -330,28 +327,15 @@ inline void CreateMainWindowImpl()
     auto content = ui::ctl::Grid();
     content.Padding({ 24, 0, 24, 20 });
 
-    auto hintBox = ui::ctl::StackPanel();
-    hintBox.Spacing(6);
-    hintBox.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
-    hintBox.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
+    auto& cfg1 = settings();
+    st->hint = HotkeyHint::Make(
+        (st->mode == L"video"
+             ? L"按下 {win} " + cfg1.hotkey_record + L" 开始录屏"
+             : L"按下 {win} " + cfg1.hotkey_snip + L" 开始截图"),
+        L"也可以点「新建」后框选区域",
+        c.text_primary, c.text_secondary, c.accent, cfg1.animations);
 
-    auto& cfg0 = settings();
-    auto line1 = ui::Text(st->mode == L"video"
-                              ? L"按下 " + cfg0.hotkey_record + L" 开始录屏"
-                              : L"按下 " + cfg0.hotkey_snip + L" 开始截图",
-                          20, 600);
-    line1.Foreground(fg1);
-    line1.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
-    hintBox.Children().Append(line1);
-    st->hint_line1 = line1;
-
-    auto line2 = ui::Text(L"也可以点「新建」后框选区域", 12, 400);
-    line2.Foreground(fg2);
-    line2.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
-    hintBox.Children().Append(line2);
-    st->hint_line2 = line2;
-
-    content.Children().Append(hintBox);
+    content.Children().Append(st->hint.root());
     ui::ctl::Grid::SetRow(content, 2);
     root.Children().Append(content);
 
