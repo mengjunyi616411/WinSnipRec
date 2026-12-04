@@ -345,7 +345,7 @@ class SettingsWindow(FluentWindow):
             self.update_proxy_edit)
 
         self.update_button = FluentButton(_t("检查"), self)
-        self.update_button.setFixedHeight(36)
+        self.update_button.setFixedHeight(32)
         self.update_button.clicked.connect(self._open_update_alert)
         self._add_row(
             _t("检查更新"),
@@ -680,7 +680,7 @@ class SettingsWindow(FluentWindow):
 
     def _dev_button(self, text: str, slot) -> FluentButton:
         button = FluentButton(text, self)
-        button.setFixedHeight(36)
+        button.setFixedHeight(32)
         button.clicked.connect(slot)
         return button
 

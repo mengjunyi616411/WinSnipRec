@@ -57,7 +57,7 @@ class _StopButton(QPushButton):
     def _fit(self) -> None:
         metrics = QFontMetrics(_button_font(15))
         width = 11 + 21 + 9 + metrics.horizontalAdvance(self._label) + 14
-        self.setFixedSize(max(84, width), 36)
+        self.setFixedSize(max(84, width), 32)
         self._text.setGeometry(39, 0, self.width() - 39 - 8, self.height())
 
     def set_label(self, text: str) -> None:
@@ -145,7 +145,7 @@ class RecordControlBar(FluentWindow):
 
         self.timer_label = QLabel("00:00:00", self)
         self.timer_label.setFont(ui_font(14, 600))
-        self.timer_label.setFixedHeight(36)
+        self.timer_label.setFixedHeight(32)
         self.timer_label.setMinimumWidth(74)
         self.timer_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.timer_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -169,7 +169,7 @@ class RecordControlBar(FluentWindow):
         self.discard_button.clicked.connect(self.discardRequested.emit)
 
         self.dot = QWidget(self)
-        self.dot.setFixedSize(16, 36)
+        self.dot.setFixedSize(16, 32)
         self.dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
         self.pause_button = IconButton("pause", self, width=40, height=36,

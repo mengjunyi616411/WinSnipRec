@@ -2,6 +2,27 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0-beta.2] - 2026-12-04
+
+### 变更
+
+- **按 WinUI 3 / Fluent 2 规范校准尺寸与圆角**（用户要求「适配 WinUI 3」，
+  但本机装不上 C++/WinUI 3 工具链，改为把规范落到现有实现上）：
+  - `RADIUS_CONTROL` 5 → **4**、`radius_caption` 5 → **4**（WinUI 圆角标尺）；
+  - 标准按钮 / 下拉 / 输入框高度 36/38 → **32**；
+  - ToggleSwitch 44×26 → **40×20**；
+  - `theme.py` 新增规范常量区：`SPACE_*`（4 的倍数）、`FONT_*`（六档字号）、
+    `CONTROL_HEIGHT`、`LIST_ITEM_HEIGHT`、`ICON_*`，新代码不再写字面量。
+- 新增 `docs/winui3-compat.md`：记录已对齐项、有意保留的差异（配色/动画/材质），
+  以及 C++/WinUI 3 混合架构的推进顺序和当前阻塞点。
+
+### 说明
+
+C++/WinUI 3 重写的阻塞点已确认：这台机器装不上 VS Build Tools
+（4 种参数组合都在 `vs_setup_bootstrapper` 的认证环节静默退出），
+且没有 MSVC / CMake / Ninja / MSBuild / Windows SDK / .NET SDK。
+`winsnip-winui/` 里已备好 `nuget.config` 与 `pch.h`，工具链就位即可继续。
+
 ## [1.5.0-beta.1] - 2026-11-08
 
 预览版第一条。从这一版起有**两条独立的发布线**：

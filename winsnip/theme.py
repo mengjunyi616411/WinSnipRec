@@ -31,12 +31,44 @@ from . import winapi
 # --------------------------------------------------------------------------- #
 # Motion / metrics
 # --------------------------------------------------------------------------- #
-RADIUS_WINDOW = 8          # win11 defaults; widgets read theme.radius_* instead
-RADIUS_CONTROL = 5
+# WinUI 3 / Fluent 2 的圆角标尺：控件 4、弹出层 8、窗口 8。
+RADIUS_WINDOW = 8
+RADIUS_CONTROL = 4
 RADIUS_FLYOUT = 8
 CAPTION_BUTTON_SIZE = QSize(46, 32)
 COMMAND_BAR_HEIGHT = 56
 CAPTION_BAR_HEIGHT = 40
+
+# --------------------------------------------------------------------------- #
+# WinUI 3 / Fluent 2 规范常量
+#
+# 数值取自 WinUI 3 的 StyleGuide：间距一律 4 的倍数，字号固定六档，
+# 控件高度 32（标准）/ 40（大），图标 16 / 20 / 24 / 32。
+# 新代码引用这里的常量，不要写字面量。
+# --------------------------------------------------------------------------- #
+SPACE_2 = 2
+SPACE_4 = 4
+SPACE_8 = 8
+SPACE_12 = 12
+SPACE_16 = 16
+SPACE_20 = 20
+SPACE_24 = 24
+SPACE_32 = 32
+
+FONT_CAPTION = 12
+FONT_BODY = 14
+FONT_SUBTITLE = 20
+FONT_TITLE = 28
+FONT_TITLE_LARGE = 40
+FONT_DISPLAY = 68
+
+CONTROL_HEIGHT = 32
+CONTROL_HEIGHT_LARGE = 40
+LIST_ITEM_HEIGHT = 40
+ICON_SMALL = 16
+ICON_STANDARD = 20
+ICON_LARGE = 24
+ICON_HERO = 32
 
 # Windows 10 'Acrylic': a much stronger blur than Mica, plus the noise grain
 # Microsoft overlays to stop large flat gradients from banding.
@@ -70,7 +102,7 @@ STYLE_TOKENS: dict[str, dict[str, float]] = {
         "radius_window": RADIUS_WINDOW,
         "radius_control": RADIUS_CONTROL,
         "radius_flyout": RADIUS_FLYOUT,
-        "radius_caption": 5,
+        "radius_caption": 4,
         "shadow_opacity": 0.28,
         "shadow_spread_scale": 1.0,
         "caption_inset": 2,

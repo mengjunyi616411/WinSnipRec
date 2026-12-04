@@ -74,7 +74,7 @@ class AnimLabWindow(FluentWindow):
 
         def button(text: str, slot) -> FluentButton:
             b = FluentButton(text, self)
-            b.setFixedHeight(38)
+            b.setFixedHeight(32)
             b.clicked.connect(slot)
             # 不加 Expanding 的话按钮按 sizeHint 居中，长短不一（用户截图里很明显）。
             b.setSizePolicy(QSizePolicy.Policy.Expanding,
@@ -121,7 +121,7 @@ class AnimLabWindow(FluentWindow):
         layout.addStretch(1)
 
         close = FluentButton("关闭", self)
-        close.setFixedHeight(38)
+        close.setFixedHeight(32)
         close.clicked.connect(self.close)
         layout.addWidget(close)
 
