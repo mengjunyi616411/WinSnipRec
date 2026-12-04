@@ -64,10 +64,14 @@ if not "%~1"=="" set SRC=%~1
 echo [build] %SRC%
 rem /NODEFAULTLIB:OLDNAMES —— MSVC 的 lib\x64 里没有这个兼容占位库，
 rem 不排除的话链接器会报 LNK1104。
+set OUTNAME=%~n1
+if "%OUTNAME%"=="" set OUTNAME=app
+
 cl /nologo /std:c++17 /EHsc /W4 /permissive- /utf-8 ^
-   "%SRC%" /Fo:"%OUT%\app.obj" /Fe:"%OUT%\app.exe" ^
+   "%SRC%" /Fo:"%OUT%\%OUTNAME%.obj" /Fe:"%OUT%\%OUTNAME%.exe" ^
    /link /NODEFAULTLIB:OLDNAMES ^
-   Microsoft.WindowsAppRuntime.Bootstrap.lib WindowsApp.lib
+   Microsoft.WindowsAppRuntime.Bootstrap.lib WindowsApp.lib ^
+   Shell32.lib Ole32.lib User32.lib Advapi32.lib
 
 if errorlevel 1 (
     echo.
@@ -96,7 +100,7 @@ for %%F in ("%OUT%\*.dll") do set /a COPIED+=1
 echo   total dll: %COPIED%
 
 echo.
-echo [build] OK  -> %OUT%\app.exe
-echo [build] run: "%OUT%\app.exe"
+echo [build] OK  -> %OUT%\%OUTNAME%.exe
+echo [build] run: "%OUT%\%OUTNAME%.exe"
 
 endlocal
