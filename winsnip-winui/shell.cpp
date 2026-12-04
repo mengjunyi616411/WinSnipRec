@@ -20,6 +20,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "pipe_client.h"
 #include "main_window.h"
 
 #include <cstdio>
@@ -102,6 +103,41 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--ping") != nullptr)
+    {
+        // 测命名管道：ping / status / 或发任意一条扁平 JSON
+        printf("[ipc] pipe = %ls\n", ipc::kRecorderPipe);
+        printf("[ipc] alive = %s\n", ipc::service_alive() ? "yes" : "no");
+        fflush(stdout);
+
+        ipc::Client client;
+        auto r = client.call(ipc::make_request("status"), 2000);
+        if (r.empty())
+        {
+            printf("[ipc] status call failed, err=%lu\n", client.last_error());
+        }
+        else
+        {
+            for (auto const& kv : r)
+            {
+                printf("[ipc]   %s = ", kv.first.c_str());
+                switch (kv.second.type)
+                {
+                case jsonlite::Value::Type::Bool:
+                    printf("%s\n", kv.second.b ? "true" : "false"); break;
+                case jsonlite::Value::Type::Number:
+                    printf("%g\n", kv.second.num); break;
+                case jsonlite::Value::Type::String:
+                    printf("%s\n", kv.second.str.c_str()); break;
+                default:
+                    printf("null\n"); break;
+                }
+            }
+        }
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--pick-auto") != nullptr)
     {
         // 自动验证框选层：启动框选 -> 由 WINSNIPREC_PICK_AUTO 模拟拖拽 -> 抓图存盘

@@ -26,6 +26,7 @@
 #include "nav.h"
 #include "ui.h"
 #include "capture_page.h"
+#include "record_page.h"
 #include "settings_page.h"
 
 namespace app
@@ -139,8 +140,7 @@ inline void CreateMainWindowImpl()
     };
 
     auto capturePanel = MakeCapturePage();
-    auto recordPanel = makePlaceholder(
-        L"录屏", L"框选区域、窗口或全屏录制，输出 H.264 MP4。");
+    auto recordPanel = MakeRecordPage();
 
     // ============ 导航项 ============
     struct Entry
