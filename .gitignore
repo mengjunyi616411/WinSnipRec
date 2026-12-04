@@ -42,3 +42,6 @@ winsnip-winui/out/
 _vsdl18/
 generated/
 winsnip-winui/samples/*/generated/
+*.pdb
+*.ilk
+*.map

@@ -20,6 +20,7 @@
 
 #include <cstdio>
 
+#include <memory>
 #include <vector>
 
 #include "nav.h"
@@ -148,14 +149,17 @@ inline void CreateMainWindowImpl()
         NavItem item;
         ui::xaml::UIElement panel;
     };
-    std::vector<Entry> entries;
+    // 必须用 shared_ptr：下面的 select lambda 会被 Tapped 事件长期持有，
+    // 如果直接捕获局部 vector 的地址，CreateMainWindowImpl 返回后就是悬空指针，
+    // 点导航时崩在 winrt::impl::try_as_with_reason<UIElement> 里（实测 VA 0x14002A083）。
+    auto entries = std::make_shared<std::vector<Entry>>();
 
     auto addItem = [&](std::wstring_view key, std::wstring_view label,
                        std::wstring_view glyph, ui::xaml::UIElement panel)
     {
         auto it = MakeNavItem(key, label, glyph, fg2, fg1, accent);
         itemsBox.Children().Append(it.root);
-        entries.push_back(Entry{ std::wstring(key), it, panel });
+        entries->push_back(Entry{ std::wstring(key), it, panel });
     };
 
     addItem(L"capture", L"截图", L"\uE722", capturePanel);
@@ -166,7 +170,7 @@ inline void CreateMainWindowImpl()
     {
         auto it = MakeNavItem(L"folder", L"打开保存文件夹", L"\uE838", fg2, fg1, accent);
         itemsBox.Children().Append(it.root);
-        entries.push_back(Entry{ L"folder", it, nullptr });
+        entries->push_back(Entry{ L"folder", it, nullptr });
     }
 
     // ============ 选中逻辑 ============
@@ -175,11 +179,11 @@ inline void CreateMainWindowImpl()
     {
         std::wstring current;
         ui::ctl::Grid host{ nullptr };
-        std::vector<Entry>* entries{ nullptr };
+        std::shared_ptr<std::vector<Entry>> entries;
     };
     auto state = std::make_shared<State>();
     state->host = host;
-    state->entries = &entries;
+    state->entries = entries;
 
     auto select = [state, fg1, fg2, selBg](std::wstring const& key)
     {
@@ -222,7 +226,7 @@ inline void CreateMainWindowImpl()
         }
     };
 
-    for (auto& e : entries)
+    for (auto& e : *entries)
     {
         auto key = e.key;
         e.item.root.Tapped([select, key](auto const&, auto const&)

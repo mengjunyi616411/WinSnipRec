@@ -48,6 +48,12 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
         fflush(stdout);
     }
 
+    ~App()
+    {
+        printf("[shell] !!! App DESTRUCTOR !!!\n");
+        fflush(stdout);
+    }
+
     void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const&) try
     {
         app::CreateMainWindow();

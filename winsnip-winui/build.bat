@@ -67,9 +67,13 @@ rem 不排除的话链接器会报 LNK1104。
 set OUTNAME=%~n1
 if "%OUTNAME%"=="" set OUTNAME=app
 
-cl /nologo /std:c++17 /EHsc /W4 /permissive- /utf-8 ^
-   "%SRC%" /Fo:"%OUT%\%OUTNAME%.obj" /Fe:"%OUT%\%OUTNAME%.exe" ^
-   /link /NODEFAULTLIB:OLDNAMES ^
+rem /Zi /DEBUG /MAP 产出 pdb + map：
+rem   · pdb 让崩溃 dump 能解析出函数名
+rem   · map 让「事件日志里的错误偏移」可以直接对到函数名，不用 WinDbg
+cl /nologo /std:c++17 /EHsc /W4 /permissive- /utf-8 /Zi /DEBUG /MAP ^
+   "%SRC%" /Fo:"%OUT%\%OUTNAME%.obj" /Fd:"%OUT%\%OUTNAME%.pdb" ^
+   /Fe:"%OUT%\%OUTNAME%.exe" ^
+   /link /MAP:"%OUT%\%OUTNAME%.map" /NODEFAULTLIB:OLDNAMES ^
    Microsoft.WindowsAppRuntime.Bootstrap.lib WindowsApp.lib ^
    Shell32.lib Ole32.lib User32.lib Advapi32.lib
 
