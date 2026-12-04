@@ -1,0 +1,373 @@
+// config.h —— 设置项的读写
+//
+// 和 Python 版的 winsnip/settings.py 共用同一个文件：
+//   %APPDATA%\WinSnipRec\settings.json
+//   （WINSNIPREC_HOME 环境变量可以覆盖目录，自测用）
+//
+// 字段名、默认值、取值域都照 Python 版抄，这样两个实现互相读得懂、
+// 用户在任意一边改都能生效。
+#pragma once
+
+#include <windows.h>
+#include <shlobj.h>
+
+#include <cstdio>
+#include <string>
+
+#include "json_lite.h"
+
+namespace app
+{
+
+// 设置项的字段名，写出去时保持这个顺序（好看，也方便 diff）
+inline std::vector<std::string> const& setting_keys()
+{
+    static std::vector<std::string> const keys = {
+        "theme",
+        "style",
+        "language",
+        "minimize_animation",
+        "animations",
+        "minimize_to_tray",
+        "open_folder_when_done",
+        "backdrop",
+        "backdrop_opacity",
+        "update_channel",
+        "update_mirror",
+        "update_proxy",
+        "update_source",
+        "update_target",
+        "fps",
+        "crf",
+        "capture_cursor",
+        "countdown",
+        "system_audio",
+        "mic_enabled",
+        "mic_device",
+        "video_dir",
+        "image_dir",
+        "hotkey_snip",
+        "hotkey_record",
+        "hotkey_pause",
+        "hotkey_stop",
+        "show_region_hint",
+        "copy_image_to_clipboard",
+        "show_countdown",
+        "onboarded",
+    };
+    return keys;
+}
+
+// ---------------------------------------------------------------------------
+// 路径
+// ---------------------------------------------------------------------------
+inline std::wstring app_data_dir()
+{
+    wchar_t buf[MAX_PATH]{};
+    DWORD n = ::GetEnvironmentVariableW(L"WINSNIPREC_HOME", buf, MAX_PATH);
+    std::wstring path;
+    if (n > 0 && n < MAX_PATH)
+    {
+        path = buf;
+    }
+    else
+    {
+        wchar_t roaming[MAX_PATH]{};
+        if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, roaming)))
+        {
+            path = std::wstring(roaming) + L"\\WinSnipRec";
+        }
+        else
+        {
+            wchar_t profile[MAX_PATH]{};
+            ::GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
+            path = std::wstring(profile) + L"\\AppData\\Roaming\\WinSnipRec";
+        }
+    }
+    ::SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
+    return path;
+}
+
+inline std::wstring settings_path()
+{
+    return app_data_dir() + L"\\settings.json";
+}
+
+inline std::wstring user_subdir(wchar_t const* sub)
+{
+    wchar_t profile[MAX_PATH]{};
+    ::GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
+    std::wstring p = std::wstring(profile) + L"\\" + sub;
+    ::SHCreateDirectoryExW(nullptr, p.c_str(), nullptr);
+    return p;
+}
+
+inline std::wstring default_videos_dir() { return user_subdir(L"Videos\\录制"); }
+inline std::wstring default_pictures_dir() { return user_subdir(L"Pictures\\屏幕截图"); }
+
+// ---------------------------------------------------------------------------
+// 设置
+// ---------------------------------------------------------------------------
+struct Settings
+{
+    // 外观
+    std::wstring theme = L"system";            // system | light | dark
+    std::wstring style = L"win11";             // win11 | win10 | system
+    std::wstring language = L"system";         // system | zh-Hans | zh-Hant | en | ja
+    std::wstring minimize_animation = L"auto"; // auto | native | drawn
+    bool animations = true;
+    bool minimize_to_tray = false;
+    bool open_folder_when_done = false;
+    std::wstring backdrop = L"auto";           // auto | native | classic
+    int backdrop_opacity = 72;
+
+    // 更新
+    std::wstring update_channel = L"stable";   // stable | preview
+    std::wstring update_mirror = L"https://ghfast.top/";
+    std::wstring update_proxy;                 // 空 = 跟随系统
+    std::wstring update_source = L"github";
+    std::wstring update_target = L"https://github.com/mengjunyi616411/WinSnipRec";
+
+    // 录制
+    int fps = 30;
+    int crf = 20;
+    bool capture_cursor = true;
+    int countdown = 0;
+    bool system_audio = false;
+
+    // 音频
+    bool mic_enabled = false;
+    std::wstring mic_device;
+
+    // 保存位置
+    std::wstring video_dir = default_videos_dir();
+    std::wstring image_dir = default_pictures_dir();
+
+    // 快捷键
+    std::wstring hotkey_snip = L"Win+Shift+S";
+    std::wstring hotkey_record = L"Win+Shift+R";
+    std::wstring hotkey_pause = L"Win+Alt+P";
+    std::wstring hotkey_stop = L"Win+Alt+Q";
+
+    // 杂项
+    bool show_region_hint = true;
+    bool copy_image_to_clipboard = true;
+    bool show_countdown = true;
+    bool onboarded = false;
+
+    // 读盘时把本实现不认识的字段原样存下来，写盘时再并回去。
+    // 否则 C++ 版一保存就会把 Python 版独有的字段（backdrop_probe_* 之类）抹掉。
+    jsonlite::Object unknown;
+
+    static Settings load()
+    {
+        Settings s;
+        auto path = settings_path();
+        HANDLE f = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE)
+        {
+            return s;
+        }
+        LARGE_INTEGER size{};
+        ::GetFileSizeEx(f, &size);
+        std::string raw(static_cast<size_t>(size.QuadPart), '\0');
+        DWORD read = 0;
+        if (!raw.empty())
+        {
+            ::ReadFile(f, raw.data(), static_cast<DWORD>(raw.size()), &read, nullptr);
+            raw.resize(read);
+        }
+        ::CloseHandle(f);
+        // 去掉可能的 UTF-8 BOM
+        if (raw.size() >= 3 && static_cast<unsigned char>(raw[0]) == 0xEF
+            && static_cast<unsigned char>(raw[1]) == 0xBB
+            && static_cast<unsigned char>(raw[2]) == 0xBF)
+        {
+            raw.erase(0, 3);
+        }
+        auto parsed = jsonlite::parse(raw);
+        s.apply(parsed);
+        // 记下本实现不处理的键
+        for (auto const& kv : parsed)
+        {
+            bool known = false;
+            for (auto const& k : setting_keys())
+            {
+                if (k == kv.first) { known = true; break; }
+            }
+            if (!known)
+            {
+                s.unknown[kv.first] = kv.second;
+            }
+        }
+        return s;
+    }
+
+    void save() const
+    {
+        jsonlite::Object o;
+        o["theme"] = jsonlite::Value::make_str(jsonlite::narrow(theme));
+        o["style"] = jsonlite::Value::make_str(jsonlite::narrow(style));
+        o["language"] = jsonlite::Value::make_str(jsonlite::narrow(language));
+        o["minimize_animation"] = jsonlite::Value::make_str(jsonlite::narrow(minimize_animation));
+        o["animations"] = jsonlite::Value::make_bool(animations);
+        o["minimize_to_tray"] = jsonlite::Value::make_bool(minimize_to_tray);
+        o["open_folder_when_done"] = jsonlite::Value::make_bool(open_folder_when_done);
+        o["backdrop"] = jsonlite::Value::make_str(jsonlite::narrow(backdrop));
+        o["backdrop_opacity"] = jsonlite::Value::make_num(backdrop_opacity);
+
+        o["update_channel"] = jsonlite::Value::make_str(jsonlite::narrow(update_channel));
+        o["update_mirror"] = jsonlite::Value::make_str(jsonlite::narrow(update_mirror));
+        o["update_proxy"] = jsonlite::Value::make_str(jsonlite::narrow(update_proxy));
+        o["update_source"] = jsonlite::Value::make_str(jsonlite::narrow(update_source));
+        o["update_target"] = jsonlite::Value::make_str(jsonlite::narrow(update_target));
+
+        o["fps"] = jsonlite::Value::make_num(fps);
+        o["crf"] = jsonlite::Value::make_num(crf);
+        o["capture_cursor"] = jsonlite::Value::make_bool(capture_cursor);
+        o["countdown"] = jsonlite::Value::make_num(countdown);
+        o["system_audio"] = jsonlite::Value::make_bool(system_audio);
+
+        o["mic_enabled"] = jsonlite::Value::make_bool(mic_enabled);
+        o["mic_device"] = jsonlite::Value::make_str(jsonlite::narrow(mic_device));
+
+        o["video_dir"] = jsonlite::Value::make_str(jsonlite::narrow(video_dir));
+        o["image_dir"] = jsonlite::Value::make_str(jsonlite::narrow(image_dir));
+
+        o["hotkey_snip"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_snip));
+        o["hotkey_record"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_record));
+        o["hotkey_pause"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_pause));
+        o["hotkey_stop"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_stop));
+
+        o["show_region_hint"] = jsonlite::Value::make_bool(show_region_hint);
+        o["copy_image_to_clipboard"] = jsonlite::Value::make_bool(copy_image_to_clipboard);
+        o["show_countdown"] = jsonlite::Value::make_bool(show_countdown);
+        o["onboarded"] = jsonlite::Value::make_bool(onboarded);
+
+        // 把不认识的字段并回去，保持和 Python 版的双向兼容
+        for (auto const& kv : unknown)
+        {
+            if (o.find(kv.first) == o.end())
+            {
+                o[kv.first] = kv.second;
+            }
+        }
+
+        auto text = jsonlite::dump(o, setting_keys());
+        auto path = settings_path();
+        HANDLE f = ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE)
+        {
+            printf("[config] CreateFileW failed err=%lu for ", ::GetLastError());
+            wprintf(L"%ls\n", path.c_str());
+            fflush(stdout);
+            return;
+        }
+        DWORD written = 0;
+        BOOL ok = ::WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        ::CloseHandle(f);
+        printf("[config] save: bytes=%lu/%zu ok=%d err=%lu\n",
+               written, text.size(), ok ? 1 : 0, ok ? 0UL : ::GetLastError());
+        fflush(stdout);
+    }
+
+private:
+    void apply(jsonlite::Object const& o)
+    {
+        auto str = [&](char const* k, std::wstring& dst)
+        {
+            auto it = o.find(k);
+            if (it != o.end() && it->second.type == jsonlite::Value::Type::String)
+            {
+                dst = jsonlite::widen(it->second.str);
+            }
+        };
+        auto boolean = [&](char const* k, bool& dst)
+        {
+            auto it = o.find(k);
+            if (it != o.end() && it->second.type == jsonlite::Value::Type::Bool)
+            {
+                dst = it->second.b;
+            }
+        };
+        auto integer = [&](char const* k, int& dst)
+        {
+            auto it = o.find(k);
+            if (it != o.end() && it->second.type == jsonlite::Value::Type::Number)
+            {
+                dst = it->second.as_int(dst);
+            }
+        };
+
+        str("theme", theme);
+        str("style", style);
+        str("language", language);
+        str("minimize_animation", minimize_animation);
+        boolean("animations", animations);
+        boolean("minimize_to_tray", minimize_to_tray);
+        boolean("open_folder_when_done", open_folder_when_done);
+        str("backdrop", backdrop);
+        integer("backdrop_opacity", backdrop_opacity);
+
+        str("update_channel", update_channel);
+        str("update_mirror", update_mirror);
+        str("update_proxy", update_proxy);
+        str("update_source", update_source);
+        str("update_target", update_target);
+
+        integer("fps", fps);
+        integer("crf", crf);
+        boolean("capture_cursor", capture_cursor);
+        integer("countdown", countdown);
+        boolean("system_audio", system_audio);
+
+        boolean("mic_enabled", mic_enabled);
+        str("mic_device", mic_device);
+
+        str("video_dir", video_dir);
+        str("image_dir", image_dir);
+
+        str("hotkey_snip", hotkey_snip);
+        str("hotkey_record", hotkey_record);
+        str("hotkey_pause", hotkey_pause);
+        str("hotkey_stop", hotkey_stop);
+
+        boolean("show_region_hint", show_region_hint);
+        boolean("copy_image_to_clipboard", copy_image_to_clipboard);
+        boolean("show_countdown", show_countdown);
+        boolean("onboarded", onboarded);
+
+        sanitise();
+    }
+
+    void sanitise()
+    {
+        if (fps < 5) { fps = 5; }
+        if (fps > 60) { fps = 60; }
+        if (crf < 0) { crf = 0; }
+        if (crf > 51) { crf = 51; }
+        if (theme != L"system" && theme != L"light" && theme != L"dark") { theme = L"system"; }
+        if (style != L"win11" && style != L"win10" && style != L"system") { style = L"win11"; }
+        if (minimize_animation != L"auto" && minimize_animation != L"native"
+            && minimize_animation != L"drawn")
+        {
+            minimize_animation = L"auto";
+        }
+        if (countdown != 0 && countdown != 3 && countdown != 5 && countdown != 10) { countdown = 0; }
+        if (video_dir.empty()) { video_dir = default_videos_dir(); }
+        if (image_dir.empty()) { image_dir = default_pictures_dir(); }
+        ::SHCreateDirectoryExW(nullptr, video_dir.c_str(), nullptr);
+        ::SHCreateDirectoryExW(nullptr, image_dir.c_str(), nullptr);
+    }
+};
+
+// 全进程共用一份
+inline Settings& settings()
+{
+    static Settings instance = Settings::load();
+    return instance;
+}
+
+}  // namespace app

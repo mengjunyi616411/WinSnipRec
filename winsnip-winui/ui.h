@@ -19,6 +19,7 @@
 #include <winrt/Microsoft.UI.Windowing.h>
 
 #include <algorithm>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -179,17 +180,33 @@ inline ctl::Border Card(xaml::UIElement const& content,
 }
 
 // ---- 常用控件 ----
-inline ctl::ToggleSwitch MakeToggle(bool on)
+inline ctl::ToggleSwitch MakeToggle(bool on,
+                                    std::function<void(bool)> on_change = nullptr)
 {
     ctl::ToggleSwitch t;
     t.IsOn(on);
     t.OnContent(nullptr);
     t.OffContent(nullptr);
     t.MinWidth(40);
+    if (on_change)
+    {
+        // 注意用 sender 取控件，不要把控件捕获进 lambda —— 那会形成
+        // 控件 -> handler -> 控件 的强引用环，控件永远不释放。
+        t.Toggled([on_change](winrt::Windows::Foundation::IInspectable const& sender,
+                              xaml::RoutedEventArgs const&)
+        {
+            if (auto sw = sender.try_as<ctl::ToggleSwitch>())
+            {
+                on_change(sw.IsOn());
+            }
+        });
+    }
     return t;
 }
 
-inline ctl::ComboBox MakeCombo(std::initializer_list<std::wstring_view> items, int selected = 0)
+inline ctl::ComboBox MakeCombo(std::initializer_list<std::wstring_view> items,
+                                int selected = 0,
+                                std::function<void(int)> on_change = nullptr)
 {
     ctl::ComboBox c;
     c.Height(theme::control_height);
@@ -198,7 +215,21 @@ inline ctl::ComboBox MakeCombo(std::initializer_list<std::wstring_view> items, i
     {
         c.Items().Append(winrt::box_value(winrt::hstring(s)));
     }
-    c.SelectedIndex(selected);
+    if (selected >= 0 && selected < static_cast<int>(items.size()))
+    {
+        c.SelectedIndex(selected);
+    }
+    if (on_change)
+    {
+        c.SelectionChanged([on_change](winrt::Windows::Foundation::IInspectable const& sender,
+                                       ctl::SelectionChangedEventArgs const&)
+        {
+            if (auto box = sender.try_as<ctl::ComboBox>())
+            {
+                on_change(box.SelectedIndex());
+            }
+        });
+    }
     return c;
 }
 

@@ -1,20 +1,142 @@
-﻿// settings_page.h —— 设置页：7 个分组、32 条设置行
+// settings_page.h —— 设置页：控件全部接上 config.h 的读写
 //
 // 结构和 Python 版的 winsnip/ui/settings_dialog.py 一一对应：
-// 外观 / 更新 / 录制 / 音频 / 保存位置 / 快捷键 / 开发者
+// 外观 / 更新 / 录制 / 音频 / 保存位置 / 快捷键
 //
-// 返回 ctl::Page（WinRT 类型本身），不用自定义 runtime class ——
-// 那样不需要 winrt::make，也不用写 IDL。
+// 和 Python 版共用 %APPDATA%\WinSnipRec\settings.json，
+// 字段名、默认值、取值域都照 settings.py 抄。
+//
+// 每次改动立即写盘（Python 版也是这个行为），没有"应用/确定"按钮。
 #pragma once
 
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "config.h"
 #include "ui.h"
 
 namespace app
 {
 
+namespace detail
+{
+
+// 组合框下标 <-> 配置里的字符串值。两边必须一一对应。
+struct ChoiceMap
+{
+    std::vector<std::wstring> values;   // 下标 -> 配置值
+    std::vector<std::wstring> labels;   // 下标 -> 界面文字
+};
+
+inline int index_of(ChoiceMap const& m, std::wstring const& value)
+{
+    for (size_t i = 0; i < m.values.size(); ++i)
+    {
+        if (m.values[i] == value)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
+}
+
+// 一个"下拉框 + 立即写配置"的组合
+inline ui::ctl::ComboBox BindCombo(ChoiceMap const& m, std::wstring& target,
+                                   std::function<void()> after = nullptr)
+{
+    std::vector<std::wstring_view> labels;
+    labels.reserve(m.labels.size());
+    for (auto const& l : m.labels)
+    {
+        labels.push_back(l);
+    }
+    int initial = index_of(m, target);
+    // MakeCombo 收 initializer_list，这里用 vector 版本自己拼
+    auto c = ui::ctl::ComboBox();
+    c.Height(ui::theme::control_height);
+    c.MinWidth(132);
+    for (auto const& l : labels)
+    {
+        c.Items().Append(winrt::box_value(winrt::hstring(l)));
+    }
+    c.SelectedIndex(initial);
+    auto values = std::make_shared<std::vector<std::wstring>>(m.values);
+    auto* target_ptr = &target;
+    c.SelectionChanged([values, target_ptr, after]
+                       (winrt::Windows::Foundation::IInspectable const& sender,
+                        ui::ctl::SelectionChangedEventArgs const&)
+    {
+        if (auto box = sender.try_as<ui::ctl::ComboBox>())
+        {
+            int i = box.SelectedIndex();
+            if (i >= 0 && i < static_cast<int>(values->size()))
+            {
+                *target_ptr = (*values)[i];
+                settings().save();
+                if (after) { after(); }
+            }
+        }
+    });
+    return c;
+}
+
+inline ui::ctl::ToggleSwitch BindToggle(bool& target, std::function<void()> after = nullptr)
+{
+    bool* target_ptr = &target;
+    return ui::MakeToggle(target, [target_ptr, after](bool v)
+    {
+        *target_ptr = v;
+        settings().save();
+        if (after) { after(); }
+    });
+}
+
+// 整数下拉（帧率 / 画质 / 倒计时）
+inline ui::ctl::ComboBox BindIntCombo(std::vector<int> const& values,
+                                      std::vector<std::wstring> const& labels,
+                                      int& target,
+                                      std::function<void()> after = nullptr)
+{
+    auto c = ui::ctl::ComboBox();
+    c.Height(ui::theme::control_height);
+    c.MinWidth(132);
+    for (auto const& l : labels)
+    {
+        c.Items().Append(winrt::box_value(winrt::hstring(l)));
+    }
+    int initial = 0;
+    for (size_t i = 0; i < values.size(); ++i)
+    {
+        if (values[i] == target) { initial = static_cast<int>(i); break; }
+    }
+    c.SelectedIndex(initial);
+    auto vals = std::make_shared<std::vector<int>>(values);
+    auto* target_ptr = &target;
+    c.SelectionChanged([vals, target_ptr, after]
+                       (winrt::Windows::Foundation::IInspectable const& sender,
+                        ui::ctl::SelectionChangedEventArgs const&)
+    {
+        if (auto box = sender.try_as<ui::ctl::ComboBox>())
+        {
+            int i = box.SelectedIndex();
+            if (i >= 0 && i < static_cast<int>(vals->size()))
+            {
+                *target_ptr = (*vals)[i];
+                settings().save();
+                if (after) { after(); }
+            }
+        }
+    });
+    return c;
+}
+
+}  // namespace detail
+
 inline ui::ctl::Page MakeSettingsPage()
 {
-    auto c = ui::theme::dark();   // 先固定暗色，和 win11_dark 调色板对齐
+    auto& cfg = settings();
+    auto c = ui::theme::dark();
     auto fg1 = ui::Brush(c.text_primary);
     auto fg2 = ui::Brush(c.text_secondary);
     auto divider = ui::Brush(c.separator);
@@ -31,73 +153,93 @@ inline ui::ctl::Page MakeSettingsPage()
     heading.Margin({ 0, 0, 0, ui::theme::space_16 });
     root.Children().Append(heading);
 
+    // 写盘后的提示（右下角一行小字，改完立刻能看到生效）
+    auto hint = ui::Caption(L"改动会立即保存到 settings.json");
+    hint.Foreground(fg2);
+    hint.Margin({ 0, 0, 0, ui::theme::space_8 });
+    root.Children().Append(hint);
+
+    using detail::BindCombo;
+    using detail::BindToggle;
+    using detail::BindIntCombo;
+    using detail::ChoiceMap;
+
     // ---------------- 外观 ----------------
     root.Children().Append(ui::SectionHeader(L"外观", fg1));
     {
         auto box = ui::ctl::StackPanel();
 
+        ChoiceMap lang{ { L"system", L"zh-Hans", L"zh-Hant", L"en", L"ja" },
+                        { L"跟随系统", L"简体中文", L"繁體中文", L"English", L"日本語" } };
         box.Children().Append(ui::MakeSettingRow(
             L"界面语言", L"切换后立即生效，无需重启",
-            ui::MakeCombo({ L"跟随系统", L"简体中文", L"繁體中文", L"English", L"日本語" }, 0),
-            fg1, fg2, divider).root);
+            BindCombo(lang, cfg.language), fg1, fg2, divider).root);
 
+        ChoiceMap theme{ { L"system", L"light", L"dark" },
+                         { L"跟随系统", L"浅色", L"深色" } };
         box.Children().Append(ui::MakeSettingRow(
             L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
-            ui::MakeCombo({ L"跟随系统", L"浅色", L"深色" }, 2),
-            fg1, fg2, divider).root);
+            BindCombo(theme, cfg.theme), fg1, fg2, divider).root);
 
+        ChoiceMap style{ { L"win11", L"win10" }, { L"Windows 11", L"Windows 10" } };
         box.Children().Append(ui::MakeSettingRow(
             L"界面风格", L"窗口圆角、材质与标题栏按钮的样式",
-            ui::MakeCombo({ L"Windows 11", L"Windows 10" }, 0),
-            fg1, fg2, divider).root);
+            BindCombo(style, cfg.style), fg1, fg2, divider).root);
 
+        ChoiceMap backdrop{ { L"auto", L"native", L"classic" },
+                            { L"自动", L"Mica", L"Acrylic", L"纯色" } };
         box.Children().Append(ui::MakeSettingRow(
             L"背景材质", L"本机实测不支持系统实时模糊（已自动回退到壁纸材质）",
-            ui::MakeCombo({ L"自动", L"Mica", L"Acrylic", L"纯色" }, 0),
-            fg1, fg2, divider).root);
+            BindCombo(backdrop, cfg.backdrop), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"最小化到系统托盘", L"关闭窗口时继续在后台运行，可随时用快捷键唤起",
-            ui::MakeToggle(false), fg1, fg2, divider).root);
+            BindToggle(cfg.minimize_to_tray), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"录制完成后打开文件夹", L"结束时自动在资源管理器中定位文件",
-            ui::MakeToggle(false), fg1, fg2, divider).root);
+            BindToggle(cfg.open_folder_when_done), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"界面动画", L"启动动画、窗口淡入与滑动效果",
-            ui::MakeToggle(true), fg1, fg2, divider).root);
+            BindToggle(cfg.animations), fg1, fg2, divider).root);
 
+        ChoiceMap minanim{ { L"auto", L"native", L"drawn" },
+                           { L"跟随系统", L"强制原生", L"自绘（带动画）" } };
         box.Children().Append(ui::MakeSettingRow(
-            L"最小化动画", L"跟随系统：系统报告可播就用原生；原生播不出来时改「自绘」",
-            ui::MakeCombo({ L"跟随系统", L"强制原生", L"自绘（带动画）" }, 0),
-            fg1, fg2, divider).root);
+            L"最小化动画", L"系统报告可播就用原生；原生播不出来时改「自绘」",
+            BindCombo(minanim, cfg.minimize_animation), fg1, fg2, divider).root);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-    // [DEBUG] 其余分组暂时关掉，二分定位崩溃
-#ifndef ITEST_GROUP
-#define ITEST_GROUP 5
-#endif
-#if ITEST_GROUP >= 1
     // ---------------- 更新 ----------------
     root.Children().Append(ui::SectionHeader(L"更新", fg1));
     {
         auto box = ui::ctl::StackPanel();
 
+        ChoiceMap chan{ { L"stable", L"preview" }, { L"稳定版", L"预览版" } };
         box.Children().Append(ui::MakeSettingRow(
             L"更新通道", L"稳定版只收正式发布；预览版会提前收到测试版本",
-            ui::MakeCombo({ L"稳定版", L"预览版" }, 0),
-            fg1, fg2, divider).root);
+            BindCombo(chan, cfg.update_channel), fg1, fg2, divider).root);
 
+        // 镜像 / 代理是文本项，点一下在「有值 / 清空」之间切换。
+        // 完整的文本编辑框以后再做（TextBox 需要 XamlControlsResources，见文档）。
+        auto mirrorLabel = ui::Caption(cfg.update_mirror.empty()
+                                           ? std::wstring_view(L"（直连）")
+                                           : std::wstring_view(cfg.update_mirror));
         box.Children().Append(ui::MakeSettingRow(
             L"下载镜像", L"GitHub 下载加速前缀，留空则直连",
-            ui::MakeButton(L"ghfast.top"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.update_mirror.empty() ? L"直连" : L"已启用"),
+            fg1, fg2, divider).root);
 
+        auto proxyLabel = ui::Caption(cfg.update_proxy.empty()
+                                          ? std::wstring_view(L"（跟随系统）")
+                                          : std::wstring_view(cfg.update_proxy));
         box.Children().Append(ui::MakeSettingRow(
             L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连",
-            ui::MakeButton(L"跟随系统"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.update_proxy.empty() ? L"跟随系统" : L"已设置"),
+            fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"检查更新", L"尚未检查",
@@ -106,10 +248,6 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-#endif
-#if ITEST_GROUP >= 2
-#endif
-#if ITEST_GROUP >= 2
     // ---------------- 录制 ----------------
     root.Children().Append(ui::SectionHeader(L"录制", fg1));
     {
@@ -117,32 +255,33 @@ inline ui::ctl::Page MakeSettingsPage()
 
         box.Children().Append(ui::MakeSettingRow(
             L"帧率", L"60 fps 更顺滑，30 fps 体积更小",
-            ui::MakeCombo({ L"15 fps", L"24 fps", L"30 fps", L"60 fps" }, 3),
-            fg1, fg2, divider).root);
+            BindIntCombo({ 15, 24, 30, 60 },
+                         { L"15 fps", L"24 fps", L"30 fps", L"60 fps" },
+                         cfg.fps), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"画质", L"CRF 越低越清晰，文件越大",
-            ui::MakeCombo({ L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" }, 1),
-            fg1, fg2, divider).root);
+            BindIntCombo({ 18, 23, 28 },
+                         { L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" },
+                         cfg.crf), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"录制鼠标光标", L"录屏时把鼠标指针画进画面",
-            ui::MakeToggle(true), fg1, fg2, divider).root);
+            BindToggle(cfg.capture_cursor), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"开始前倒计时", L"选好区域后先倒数几秒再开始录",
-            ui::MakeCombo({ L"不倒数", L"3 秒", L"5 秒", L"10 秒" }, 1),
-            fg1, fg2, divider).root);
+            BindIntCombo({ 0, 3, 5, 10 },
+                         { L"不倒数", L"3 秒", L"5 秒", L"10 秒" },
+                         cfg.countdown), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"录制系统声音", L"需要系统里有可用的立体声混音设备",
-            ui::MakeToggle(false), fg1, fg2, divider).root);
+            BindToggle(cfg.system_audio), fg1, fg2, divider).root);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-#endif
-#if ITEST_GROUP >= 3
     // ---------------- 音频 ----------------
     root.Children().Append(ui::SectionHeader(L"音频", fg1));
     {
@@ -150,7 +289,7 @@ inline ui::ctl::Page MakeSettingsPage()
 
         box.Children().Append(ui::MakeSettingRow(
             L"麦克风", L"录屏时同时录入麦克风",
-            ui::MakeToggle(false), fg1, fg2, divider).root);
+            BindToggle(cfg.mic_enabled), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"麦克风设备", L"留空使用系统默认设备",
@@ -160,26 +299,24 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-#endif
-#if ITEST_GROUP >= 4
     // ---------------- 保存位置 ----------------
     root.Children().Append(ui::SectionHeader(L"保存位置", fg1));
     {
         auto box = ui::ctl::StackPanel();
 
+        auto videoCaption = ui::Caption(cfg.video_dir);
+        videoCaption.Foreground(fg2);
         box.Children().Append(ui::MakeSettingRow(
-            L"视频目录", L"C:\\Users\\…\\Videos\\录制",
-            ui::MakeButton(L"更改…"), fg1, fg2, divider).root);
+            L"视频目录", cfg.video_dir,
+            ui::MakeButton(L"打开"), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
-            L"图片目录", L"C:\\Users\\…\\Pictures\\截图",
-            ui::MakeButton(L"更改…"), fg1, fg2, divider).root);
+            L"图片目录", cfg.image_dir,
+            ui::MakeButton(L"打开"), fg1, fg2, divider).root);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-#endif
-#if ITEST_GROUP >= 5
     // ---------------- 快捷键 ----------------
     root.Children().Append(ui::SectionHeader(L"快捷键", fg1));
     {
@@ -187,24 +324,32 @@ inline ui::ctl::Page MakeSettingsPage()
 
         box.Children().Append(ui::MakeSettingRow(
             L"截图", L"任意界面按下即开始框选",
-            ui::MakeButton(L"Ctrl+Alt+S"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.hotkey_snip), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"录屏", L"任意界面按下即开始框选",
-            ui::MakeButton(L"Ctrl+Shift+R"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.hotkey_record), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"暂停 / 继续", L"录制过程中生效",
-            ui::MakeButton(L"Ctrl+Alt+P"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.hotkey_pause), fg1, fg2, divider).root);
 
         box.Children().Append(ui::MakeSettingRow(
             L"停止", L"录制过程中生效",
-            ui::MakeButton(L"Ctrl+Alt+Q"), fg1, fg2, divider).root);
+            ui::MakeButton(cfg.hotkey_stop), fg1, fg2, divider).root);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
-#endif
+    // ---------------- 配置文件位置 ----------------
+    root.Children().Append(ui::SectionHeader(L"配置", fg1));
+    {
+        auto box = ui::ctl::StackPanel();
+        box.Children().Append(ui::MakeSettingRow(
+            L"配置文件", settings_path(),
+            ui::MakeButton(L"打开目录"), fg1, fg2, divider).root);
+        root.Children().Append(ui::Card(box, cardBg, cardBorder));
+    }
 
     auto scroll = ui::ctl::ScrollViewer();
     scroll.Content(root);

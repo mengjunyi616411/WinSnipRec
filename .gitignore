@@ -45,3 +45,4 @@ winsnip-winui/samples/*/generated/
 *.pdb
 *.ilk
 *.map
+_configtest/
