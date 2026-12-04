@@ -50,6 +50,8 @@ inline std::vector<std::string> const& setting_keys()
         "hotkey_record",
         "hotkey_pause",
         "hotkey_stop",
+        "last_mode",
+        "last_shape",
         "show_region_hint",
         "copy_image_to_clipboard",
         "show_countdown",
@@ -150,6 +152,10 @@ struct Settings
     std::wstring hotkey_stop = L"Win+Alt+Q";
 
     // 杂项
+    // 主界面记着的上次模式和形状（和 Python 版同名同义）
+    std::wstring last_mode = L"camera";      // camera | video
+    std::wstring last_shape = L"rectangle";  // rectangle | window | fullscreen | freeform
+
     bool show_region_hint = true;
     bool copy_image_to_clipboard = true;
     bool show_countdown = true;
@@ -240,6 +246,8 @@ struct Settings
         o["hotkey_pause"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_pause));
         o["hotkey_stop"] = jsonlite::Value::make_str(jsonlite::narrow(hotkey_stop));
 
+        o["last_mode"] = jsonlite::Value::make_str(jsonlite::narrow(last_mode));
+        o["last_shape"] = jsonlite::Value::make_str(jsonlite::narrow(last_shape));
         o["show_region_hint"] = jsonlite::Value::make_bool(show_region_hint);
         o["copy_image_to_clipboard"] = jsonlite::Value::make_bool(copy_image_to_clipboard);
         o["show_countdown"] = jsonlite::Value::make_bool(show_countdown);
@@ -334,6 +342,8 @@ private:
         str("hotkey_pause", hotkey_pause);
         str("hotkey_stop", hotkey_stop);
 
+        str("last_mode", last_mode);
+        str("last_shape", last_shape);
         boolean("show_region_hint", show_region_hint);
         boolean("copy_image_to_clipboard", copy_image_to_clipboard);
         boolean("show_countdown", show_countdown);
@@ -356,6 +366,12 @@ private:
             minimize_animation = L"auto";
         }
         if (countdown != 0 && countdown != 3 && countdown != 5 && countdown != 10) { countdown = 0; }
+        if (last_mode != L"camera" && last_mode != L"video") { last_mode = L"camera"; }
+        if (last_shape != L"rectangle" && last_shape != L"window"
+            && last_shape != L"fullscreen" && last_shape != L"freeform")
+        {
+            last_shape = L"rectangle";
+        }
         if (video_dir.empty()) { video_dir = default_videos_dir(); }
         if (image_dir.empty()) { image_dir = default_pictures_dir(); }
         ::SHCreateDirectoryExW(nullptr, video_dir.c_str(), nullptr);

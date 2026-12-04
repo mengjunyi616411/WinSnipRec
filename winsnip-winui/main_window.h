@@ -1,38 +1,41 @@
-// main_window.h —— 主窗口：自建左侧导航 + 右侧内容区
+// main_window.h —— 主窗口
 //
-// 对应 Python 版的 winsnip/ui/main_window.py。
-// 导航项：截图 / 录屏 / 设置 / 打开保存文件夹。
+// 布局照 Python 版 winsnip/ui/main_window.py 的 _build()：
 //
-// 不用 NavigationView —— 见 nav.h 顶部说明。整块布局：
+//   ┌──────────────────────────────────────────┐
+//   │ TitleBar  截图工具            ─  □  ✕   │  44px
+//   ├──────────────────────────────────────────┤
+//   │ [新建] [截图|录屏] [形状▾] [音频▾]    [⋯] │  56px
+//   ├──────────────────────────────────────────┤
+//   │                                          │
+//   │            快捷键提示（居中）              │  弹性
+//   │                                          │
+//   └──────────────────────────────────────────┘
 //
-//   ┌──────────┬────────────────────────────┐
-//   │ 标题      │                            │
-//   │ ─────    │                            │
-//   │ • 截图   │        内容区               │
-//   │   录屏    │                            │
-//   │   设置    │                            │
-//   │          │                            │
-//   │ 版本号    │                            │
-//   └──────────┴────────────────────────────┘
+// 窗口 620×287（= CARD_WIDTH × CARD_HEIGHT），最小尺寸同。
+// 设置是独立的 Window，不在主界面里占位置 —— 和 Python 版一致。
 #pragma once
 
 #include <shellapi.h>
 
-#include <cstdio>
-
 #include <chrono>
+#include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
-#include "nav.h"
-#include "ui.h"
 #include "actions.h"
 #include "capture_page.h"
+#include "command_bar.h"
+#include "config.h"
 #include "hotkeys.h"
-#include "record_page.h"
+#include "pipe_client.h"
+#include "popup_menu.h"
 #include "settings_page.h"
-#include "ui_state.h"
+#include "title_bar.h"
 #include "tray.h"
+#include "ui.h"
+#include "ui_state.h"
 
 namespace app
 {
@@ -42,6 +45,60 @@ inline winrt::Microsoft::UI::Xaml::Window g_window{ nullptr };
 namespace detail
 {
 
+// 主界面的可变状态（菜单回调要读要写，用 shared_ptr 共享）
+struct MainState
+{
+    std::wstring mode = L"camera";   // camera | video
+    std::wstring shape = L"rectangle";
+    winrt::Microsoft::UI::Xaml::Window window{ nullptr };
+    ui::ctl::TextBlock hint_line1{ nullptr };
+    ui::ctl::TextBlock hint_line2{ nullptr };
+    Segmented segmented;
+    ui::ctl::Border shape_button{ nullptr };
+    ui::ctl::Border audio_button{ nullptr };
+};
+
+// 形状的图标码位（Segoe Fluent Icons）
+inline std::wstring_view shape_glyph(std::wstring const& shape)
+{
+    if (shape == L"window") { return L"\uE737"; }       // Window
+    if (shape == L"fullscreen") { return L"\uE740"; }   // FullScreen
+    if (shape == L"freeform") { return L"\uE7C5"; }     // FreeForm
+    return L"\uE7C4";                                   // Rectangle
+}
+
+// 音频图标
+inline std::wstring_view audio_glyph(bool mic_on, bool loop_on)
+{
+    if (mic_on || loop_on) { return L"\uE720"; }   // Microphone
+    return L"\uE720";
+}
+
+// 弹设置窗口
+inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner)
+{
+    winrt::Microsoft::UI::Xaml::Window w;
+    w.Title(L"设置");
+    auto page = MakeSettingsPage();
+    w.Content(page);
+    if (auto aw = w.AppWindow())
+    {
+        aw.Resize({ 900, 720 });
+    }
+    w.Activate();
+    // 让独立窗口活到进程结束（和主窗口一样，需要有人持有）
+    static std::vector<winrt::Microsoft::UI::Xaml::Window> keep;
+    keep.push_back(w);
+}
+
+inline std::wstring shape_label(std::wstring const& s)
+{
+    if (s == L"window") { return L"窗口"; }
+    if (s == L"fullscreen") { return L"全屏"; }
+    if (s == L"freeform") { return L"自由形状"; }
+    return L"矩形";
+}
+
 inline void CreateMainWindowImpl()
 {
     auto c = ui::theme::dark();
@@ -49,343 +106,275 @@ inline void CreateMainWindowImpl()
     auto fg2 = ui::Brush(c.text_secondary);
     auto accent = ui::Brush(c.accent);
     auto windowBg = ui::Brush(c.window_bg);
-    auto cardBg = ui::Brush(c.card_bg);
-    auto navBg = ui::Brush(ui::theme::rgb(0x27, 0x27, 0x27));         // 左栏比内容区略深
-    auto hoverBg = ui::Brush(ui::theme::rgb(0x33, 0x33, 0x33));
-    auto selBg = ui::Brush(ui::theme::rgb(0x3A, 0x3A, 0x3A));
+    auto hoverBg = ui::Brush(ui::theme::rgb(0x3A, 0x3A, 0x3A));
 
-    // ============ 整体：左栏 + 右内容 ============
-    auto shell = ui::ctl::Grid();
-    shell.Background(windowBg);
+    auto st = std::make_shared<MainState>();
+    st->mode = settings().last_mode == L"video" ? L"video" : L"camera";
+    st->shape = settings().last_shape.empty() ? L"rectangle" : settings().last_shape;
+
+    // ============ 根：标题栏 / 命令栏 / 提示区 ============
+    auto root = ui::ctl::Grid();
+    root.Background(windowBg);
 
     ui::xaml::GridLength autoL{ 0, ui::xaml::GridUnitType::Auto };
     ui::xaml::GridLength starL{ 1, ui::xaml::GridUnitType::Star };
-    ui::ctl::ColumnDefinition colNav; colNav.Width(ui::xaml::GridLength{ 220, ui::xaml::GridUnitType::Pixel });
-    ui::ctl::ColumnDefinition colBody; colBody.Width(starL);
-    shell.ColumnDefinitions().Append(colNav);
-    shell.ColumnDefinitions().Append(colBody);
+    ui::ctl::RowDefinition r0; r0.Height(ui::xaml::GridLength{ 44, ui::xaml::GridUnitType::Pixel });
+    ui::ctl::RowDefinition r1; r1.Height(ui::xaml::GridLength{ 56, ui::xaml::GridUnitType::Pixel });
+    ui::ctl::RowDefinition r2; r2.Height(starL);
+    root.RowDefinitions().Append(r0);
+    root.RowDefinitions().Append(r1);
+    root.RowDefinitions().Append(r2);
 
-    // ============ 左栏 ============
-    auto navPanel = ui::ctl::Grid();
-    navPanel.Background(navBg);
-
-    ui::xaml::GridLength autoR{ 0, ui::xaml::GridUnitType::Auto };
-    ui::ctl::RowDefinition r0; r0.Height(autoR);   // 标题
-    ui::ctl::RowDefinition r1; r1.Height(autoR);   // 分隔
-    ui::ctl::RowDefinition r2; r2.Height(starL);   // 导航项
-    ui::ctl::RowDefinition r3; r3.Height(autoR);   // 版本号
-    navPanel.RowDefinitions().Append(r0);
-    navPanel.RowDefinitions().Append(r1);
-    navPanel.RowDefinitions().Append(r2);
-    navPanel.RowDefinitions().Append(r3);
-
-    // 标题
-    auto titleBox = ui::ctl::TextBlock();
-    titleBox.Text(L"WinSnipRec");
-    titleBox.FontSize(ui::theme::font_subtitle);
-    titleBox.FontWeight(winrt::Windows::UI::Text::FontWeight{ 600 });
-    titleBox.Foreground(fg1);
-    titleBox.Margin({ ui::theme::space_16, ui::theme::space_20,
-                      ui::theme::space_16, ui::theme::space_12 });
-    ui::ctl::Grid::SetRow(titleBox, 0);
-    navPanel.Children().Append(titleBox);
-
-    // 分隔线
-    auto sep = ui::shapes::Rectangle();
-    sep.Height(1);
-    sep.Fill(ui::Brush(c.separator));
-    sep.Margin({ ui::theme::space_12, 0, ui::theme::space_12, ui::theme::space_8 });
-    ui::ctl::Grid::SetRow(sep, 1);
-    navPanel.Children().Append(sep);
-
-    // 导航项
-    auto itemsBox = ui::ctl::StackPanel();
-    itemsBox.Padding({ 0, ui::theme::space_4, 0, 0 });
-    ui::ctl::Grid::SetRow(itemsBox, 2);
-    navPanel.Children().Append(itemsBox);
-
-    // 版本号
-    auto ver = ui::Caption(L"1.5.0-beta.2 · WinUI 3 骨架");
-    ver.Foreground(fg2);
-    ver.Margin({ ui::theme::space_16, ui::theme::space_8,
-                 ui::theme::space_16, ui::theme::space_16 });
-    ui::ctl::Grid::SetRow(ver, 3);
-    navPanel.Children().Append(ver);
-
-    ui::ctl::Grid::SetColumn(navPanel, 0);
-    shell.Children().Append(navPanel);
-
-    // ============ 右内容 ============
-    auto host = ui::ctl::Grid();
-    host.Background(windowBg);
-    ui::ctl::Grid::SetColumn(host, 1);
-    shell.Children().Append(host);
-
-    // ============ 页面 ============
-    auto makePlaceholder = [&](std::wstring_view title, std::wstring_view desc)
-    {
-        auto sp = ui::ctl::StackPanel();
-        sp.Padding({ ui::theme::space_32, ui::theme::space_32,
-                     ui::theme::space_32, ui::theme::space_32 });
-        sp.Spacing(ui::theme::space_12);
-
-        auto h = ui::Title(title);
-        h.Foreground(fg1);
-        sp.Children().Append(h);
-
-        auto d = ui::Body(desc);
-        d.Foreground(fg2);
-        sp.Children().Append(d);
-
-        auto note = ui::Caption(L"（这一页还没实现，先验证导航与布局是否正常）");
-        note.Foreground(fg2);
-        note.Margin({ 0, ui::theme::space_16, 0, 0 });
-        sp.Children().Append(note);
-        return sp;
-    };
-
-    auto capturePanel = MakeCapturePage();
-    auto recordPanel = MakeRecordPage();
-
-    // ============ 导航项 ============
-    struct Entry
-    {
-        std::wstring key;
-        NavItem item;
-        ui::xaml::UIElement panel;
-    };
-    // 必须用 shared_ptr：下面的 select lambda 会被 Tapped 事件长期持有，
-    // 如果直接捕获局部 vector 的地址，CreateMainWindowImpl 返回后就是悬空指针，
-    // 点导航时崩在 winrt::impl::try_as_with_reason<UIElement> 里（实测 VA 0x14002A083）。
-    auto entries = std::make_shared<std::vector<Entry>>();
-
-    auto addItem = [&](std::wstring_view key, std::wstring_view label,
-                       std::wstring_view glyph, ui::xaml::UIElement panel)
-    {
-        auto it = MakeNavItem(key, label, glyph, fg2, fg1, accent);
-        itemsBox.Children().Append(it.root);
-        entries->push_back(Entry{ std::wstring(key), it, panel });
-    };
-
-    addItem(L"capture", L"截图", L"\uE722", capturePanel);
-    addItem(L"record", L"录屏", L"\uE714", recordPanel);
-    addItem(L"settings", L"设置", L"\uE713", nullptr);   // 设置页按需新建
-
-    // 「打开保存文件夹」不是页面，点了直接开目录
-    {
-        auto it = MakeNavItem(L"folder", L"打开保存文件夹", L"\uE838", fg2, fg1, accent);
-        itemsBox.Children().Append(it.root);
-        entries->push_back(Entry{ L"folder", it, nullptr });
-    }
-
-    // ============ 选中逻辑 ============
-    // 用 shared_ptr 装一个可被多个 lambda 共享的状态
-    struct State
-    {
-        std::wstring current;
-        ui::ctl::Grid host{ nullptr };
-        std::shared_ptr<std::vector<Entry>> entries;
-    };
-    auto state = std::make_shared<State>();
-    state->host = host;
-    state->entries = entries;
-
-    auto select = [state, fg1, fg2, selBg](std::wstring const& key)
-    {
-        // 页面切换的淡入：不碰 Storyboard（那也要 XamlControlsResources），
-        // 直接用 DispatcherQueueTimer 分几拍改 Opacity，稳定且零依赖。
-        auto fade_in = [](ui::xaml::UIElement const& el)
-        {
-            using namespace winrt::Windows::Foundation;
-            if (!el)
+    // ---- 标题栏 ----
+    auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);   // Windows 的关闭按钮红
+    auto tb = MakeTitleBar(
+        L"截图工具", L"\uE722", c.text_primary,
+        ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
+        [st] {
+            // 最小化：托盘最小化开着就隐藏，否则正常最小化
+            if (auto w = st->window)
             {
-                return;
-            }
-            if (!state::motion_enabled)
-            {
-                el.Opacity(1.0);
-                return;
-            }
-            el.Opacity(0.0);
-            auto timer = winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer(
-                winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()
-                    .CreateTimer());
-            timer.Interval(TimeSpan{ std::chrono::milliseconds{ 16 } });
-            auto tick = std::make_shared<int>(0);
-            timer.Tick([el, tick, timer](auto const&, auto const&)
-            {
-                *tick += 1;
-                // 10 拍 * 16ms ≈ 160ms，前快后慢的缓出
-                double v = (*tick) / 10.0;
-                if (v >= 1.0)
+                if (settings().minimize_to_tray)
                 {
-                    el.Opacity(1.0);
-                    timer.Stop();
-                    return;
+                    if (auto aw = w.AppWindow()) { aw.Hide(); }
                 }
-                el.Opacity(v * (2.0 - v));
-            });
-            timer.Start();
-        };
-        for (auto& e : *state->entries)
-        {
-            SetNavSelected(e.item, e.key == key, fg2, fg1, selBg);
-        }
-        state->current = key;
-
-        state->host.Children().Clear();
-        for (auto& e : *state->entries)
-        {
-            if (e.key != key)
-            {
-                continue;
-            }
-            if (e.key == L"settings")
-            {
-                wchar_t sbuf[8]{};
-                bool noSettings =
-                    ::GetEnvironmentVariableW(L"WINSNIPREC_NO_SETTINGS", sbuf, 8) > 0;
-                if (noSettings)
+                else if (auto aw = w.AppWindow())
                 {
-                    auto ph = ui::ctl::StackPanel();
-                    ph.Padding({ ui::theme::space_32, ui::theme::space_32,
-                                 ui::theme::space_32, ui::theme::space_32 });
-                    ph.Children().Append(ui::Title(L"设置（占位）"));
-                    state->host.Children().Append(ph);
-                    fade_in(ph);
+                    // 用 min 的方式：交给系统
+                    ::ShowWindow(hwnd_of(w), SW_MINIMIZE);
+                }
+            }
+        },
+        [st] {
+            if (auto w = st->window)
+            {
+                if (auto aw = w.AppWindow())
+                {
+                    if (aw.Presenter().Kind()
+                        == winrt::Microsoft::UI::Windowing::AppWindowPresenterKind::FullScreen)
+                    {
+                        aw.SetPresenter(
+                            winrt::Microsoft::UI::Windowing::OverlappedPresenter::Create());
+                    }
+                    else
+                    {
+                        // 最大化：用 OverlappedPresenter
+                        if (auto p = aw.Presenter()
+                                          .try_as<winrt::Microsoft::UI::Windowing::OverlappedPresenter>())
+                        {
+                            p.Maximize();
+                        }
+                    }
+                }
+            }
+        },
+        [st] {
+            // 关闭：托盘最小化开着就隐藏，否则真退
+            if (auto w = st->window)
+            {
+                if (settings().minimize_to_tray)
+                {
+                    if (auto aw = w.AppWindow()) { aw.Hide(); }
                 }
                 else
                 {
-                    auto page = MakeSettingsPage();
-                    state->host.Children().Append(page);
-                    fade_in(page);
+                    if (auto aw = w.AppWindow()) { aw.Destroy(); }
                 }
             }
-            else if (e.panel)
+        });
+    ui::ctl::Grid::SetRow(tb.root, 0);
+    root.Children().Append(tb.root);
+
+    // ---- 命令栏 ----
+    auto mode_changed = [st, fg1, fg2](int index)
+    {
+        st->mode = (index == 1) ? L"video" : L"camera";
+        settings().last_mode = st->mode;
+        settings().save();
+        // 更新提示文字
+        if (st->hint_line1 && st->hint_line2)
+        {
+            auto& cfg = settings();
+            if (st->mode == L"video")
             {
-                state->host.Children().Append(e.panel);
-                fade_in(e.panel);
+                st->hint_line1.Text(L"按下 " + cfg.hotkey_record + L" 开始录屏");
+                st->hint_line2.Text(L"也可以点「新建」后框选区域");
             }
-            break;
+            else
+            {
+                st->hint_line1.Text(L"按下 " + cfg.hotkey_snip + L" 开始截图");
+                st->hint_line2.Text(L"也可以点「新建」后框选区域");
+            }
         }
     };
 
-    for (auto& e : *entries)
-    {
-        auto key = e.key;
-        e.item.root.Tapped([select, key](auto const&, auto const&)
-        {
-            if (key == L"folder")
-            {
-                ::ShellExecuteW(nullptr, L"open",
-                                L"C:\\Users\\Administrator\\Videos\\录制",
-                                nullptr, nullptr, SW_SHOWNORMAL);
-                return;
-            }
-            select(key);
-        });
-        // 让 Border 可被命中
-        e.item.root.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
-    }
+    auto on_new = [st] {
+        auto r = (st->mode == L"video") ? actions::start_recording()
+                                        : actions::capture_once();
+        printf("[main] %ls\n", r.message.c_str());
+        fflush(stdout);
+    };
 
-    // 默认选中「截图」；设了 WINSNIPREC_START_PAGE=settings 时直接进设置页（便于验证）
-    {
-        wchar_t buf[64]{};
-        DWORD n = ::GetEnvironmentVariableW(L"WINSNIPREC_START_PAGE", buf, 64);
-        std::wstring start = (n > 0) ? std::wstring(buf) : L"capture";
-        select(start);
-    }
+    auto on_shape = [st, fg1, fg2] {
+        auto hwnd = hwnd_of(st->window);
+        if (!hwnd) { return; }
+        // 在鼠标位置弹出（绝对不能用 (0,0)，见 popup_menu.h 注释）
+        POINT pt{};
+        ::GetCursorPos(&pt);
 
-    // 最小模式：WINSNIPREC_MINIMAL=1 时只放一个 TextBlock，用来排查崩溃
-    {
-        wchar_t mbuf[8]{};
-        bool minimal = ::GetEnvironmentVariableW(L"WINSNIPREC_MINIMAL", mbuf, 8) > 0;
-        // level 5 = 走真实布局（自建导航），只是把设置页换成占位，便于区分是导航还是设置页
-        if (minimal && mbuf[0] == L'5')
+        std::vector<MenuItem> items;
+        int id = 1;
+        for (auto const& [key, label] : std::vector<std::pair<std::wstring, std::wstring>>{
+                 { L"rectangle", L"矩形" },
+                 { L"window", L"窗口" },
+                 { L"fullscreen", L"全屏" },
+                 { L"freeform", L"自由形状" } })
         {
-            minimal = false;
+            items.push_back(MenuItem{ id++, label, key == st->shape, false, true });
         }
-        if (minimal)
+        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
+        if (picked <= 0) { return; }
+        st->shape = items[picked - 1].label == L"矩形"     ? L"rectangle"
+                    : items[picked - 1].label == L"窗口"   ? L"window"
+                    : items[picked - 1].label == L"全屏"   ? L"fullscreen"
+                                                            : L"freeform";
+        settings().last_shape = st->shape;
+        settings().save();
+        // 换图标
+        if (auto child = st->shape_button.Child())
         {
-            // 分级排查：MINIMAL=1 只有文字；2 加 Grid+Rectangle；3 加 FontIcon；4 加 Border 圆角
-            auto only = ui::ctl::StackPanel();
-            only.Background(windowBg);
-            auto t1 = ui::Title(L"最小模式");
-            t1.Foreground(fg1);
-            only.Children().Append(t1);
-
-            int level = 1;
-            if (mbuf[0] >= L'0' && mbuf[0] <= L'9') { level = mbuf[0] - L'0'; }
-
-            if (level >= 2)
+            if (auto row = child.try_as<ui::ctl::StackPanel>())
             {
-                auto g = ui::ctl::Grid();
-                g.Height(40);
-                ui::ctl::ColumnDefinition c0; c0.Width(ui::xaml::GridLength{ 0, ui::xaml::GridUnitType::Auto });
-                ui::ctl::ColumnDefinition c1; c1.Width(ui::xaml::GridLength{ 1, ui::xaml::GridUnitType::Star });
-                g.ColumnDefinitions().Append(c0);
-                g.ColumnDefinitions().Append(c1);
-                auto r = ui::shapes::Rectangle();
-                r.Width(3); r.Height(16); r.Fill(accent);
-                ui::ctl::Grid::SetColumn(r, 0);
-                g.Children().Append(r);
-                auto lbl = ui::Body(L"Grid + Rectangle");
-                lbl.Foreground(fg1);
-                ui::ctl::Grid::SetColumn(lbl, 1);
-                g.Children().Append(lbl);
-                only.Children().Append(g);
+                if (auto first = row.Children().GetAt(0).try_as<ui::ctl::FontIcon>())
+                {
+                    first.Glyph(winrt::hstring(shape_glyph(st->shape)));
+                }
             }
+        }
+    };
 
-            if (level >= 3)
-            {
-                auto ic = ui::ctl::FontIcon();
-                ic.Glyph(L"\uE722");
-                ic.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
-                ic.FontSize(ui::theme::icon_standard);
-                ic.Foreground(fg2);
-                only.Children().Append(ic);
-            }
+    auto on_audio = [st] {
+        auto hwnd = hwnd_of(st->window);
+        if (!hwnd) { return; }
+        POINT pt{};
+        ::GetCursorPos(&pt);
+        auto& cfg = settings();
+        std::vector<MenuItem> items = {
+            MenuItem{ 1, L"麦克风", cfg.mic_enabled, false, true },
+            MenuItem{ 2, L"系统声音", cfg.system_audio, false, true },
+            MenuItem{ 0, L"", false, true, false },
+            MenuItem{ 3, L"都不录", !cfg.mic_enabled && !cfg.system_audio, false, true },
+        };
+        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
+        if (picked <= 0) { return; }
+        if (picked == 1) { cfg.mic_enabled = !cfg.mic_enabled; }
+        if (picked == 2) { cfg.system_audio = !cfg.system_audio; }
+        if (picked == 3) { cfg.mic_enabled = false; cfg.system_audio = false; }
+        cfg.save();
+    };
 
-            if (level >= 6)
-            {
-                auto tb = ui::ctl::TextBox();
-                tb.Text(L"https://ghfast.top/");
-                tb.PlaceholderText(L"输入镜像地址");
-                tb.Height(ui::theme::control_height);
-                tb.Width(240);
-                only.Children().Append(tb);
-            }
-
-            if (level >= 4)
-            {
-                auto bd = ui::ctl::Border();
-                bd.CornerRadius({ 4, 4, 4, 4 });
-                bd.Background(ui::Brush(c.card_bg));
-                bd.Height(40);
-                bd.Child(ui::Body(L"Border + CornerRadius"));
-                only.Children().Append(bd);
-            }
-
-            shell = ui::ctl::Grid();
-            shell.Background(windowBg);
-            shell.Children().Append(only);
-            printf("[shell] MINIMAL mode level=%d\n", level);
+    auto on_more = [st] {
+        auto hwnd = hwnd_of(st->window);
+        if (!hwnd) { return; }
+        POINT pt{};
+        ::GetCursorPos(&pt);
+        auto& cfg = settings();
+        std::vector<MenuItem> items = {
+            MenuItem{ 1, L"设置…", false, false, true },
+            MenuItem{ 2, L"打开保存文件夹", false, false, true },
+            MenuItem{ 3, L"开机自动启动", false, false, true },
+            MenuItem{ 0, L"", false, true, false },
+            MenuItem{ 4, L"关于", false, false, true },
+            MenuItem{ 5, L"退出", false, false, true },
+        };
+        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
+        if (picked <= 0) { return; }
+        switch (picked)
+        {
+        case 1: open_settings_window(st->window); break;
+        case 2:
+            ::ShellExecuteW(nullptr, L"open", cfg.image_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            break;
+        case 3:
+            printf("[main] 开机自启：和 Python 版共用同一个注册表项，此处暂未接\n");
             fflush(stdout);
+            break;
+        case 4:
+            ::MessageBoxW(hwnd,
+                          L"WinSnipRec（C++/WinUI 3 原型）\n\n"
+                          L"界面按 Python 版主界面的布局重建：\n"
+                          L"标题栏 44px + 命令栏 56px + 提示区。\n"
+                          L"设置复用同一份 settings.json。",
+                          L"关于", MB_OK | MB_ICONINFORMATION);
+            break;
+        case 5:
+            if (auto aw = st->window.AppWindow()) { aw.Destroy(); }
+            break;
+        default: break;
         }
-    }
+    };
+
+    auto cmd = MakeCommandBar(
+        st->mode == L"video" ? 1 : 0,
+        shape_glyph(st->shape),
+        audio_glyph(settings().mic_enabled, settings().system_audio),
+        c.text_primary, c.text_secondary, c.accent, ui::theme::rgb(0x3A, 0x3A, 0x3A),
+        on_new, mode_changed, on_shape, on_audio, on_more);
+    st->segmented = cmd.segmented;
+    st->shape_button = cmd.shape_button;
+    st->audio_button = cmd.audio_button;
+    ui::ctl::Grid::SetRow(cmd.root, 1);
+    root.Children().Append(cmd.root);
+
+    // ---- 提示区 ----
+    auto content = ui::ctl::Grid();
+    content.Padding({ 24, 0, 24, 20 });
+
+    auto hintBox = ui::ctl::StackPanel();
+    hintBox.Spacing(6);
+    hintBox.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
+    hintBox.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
+
+    auto& cfg0 = settings();
+    auto line1 = ui::Text(st->mode == L"video"
+                              ? L"按下 " + cfg0.hotkey_record + L" 开始录屏"
+                              : L"按下 " + cfg0.hotkey_snip + L" 开始截图",
+                          20, 600);
+    line1.Foreground(fg1);
+    line1.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
+    hintBox.Children().Append(line1);
+    st->hint_line1 = line1;
+
+    auto line2 = ui::Text(L"也可以点「新建」后框选区域", 12, 400);
+    line2.Foreground(fg2);
+    line2.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
+    hintBox.Children().Append(line2);
+    st->hint_line2 = line2;
+
+    content.Children().Append(hintBox);
+    ui::ctl::Grid::SetRow(content, 2);
+    root.Children().Append(content);
 
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;
-    window.Title(L"WinSnipRec");
-    window.Content(shell);
+    window.Title(L"截图工具");
+    window.Content(root);
 
     if (auto aw = window.AppWindow())
     {
-        aw.Resize({ 1100, 780 });
-        aw.Title(L"WinSnipRec — WinUI 3 骨架");
+        // 620×287，照 CARD_WIDTH / CARD_HEIGHT
+        aw.Resize({ 620, 287 });
 
-        // 托盘最小化：Window.Closed 不可取消，但 AppWindow.Closing 可以。
-        // 开「最小化到托盘」时拦下关闭，把窗口隐藏起来，进程继续跑。
+        // 内容延伸到标题栏，拖动交给系统托管。
+        // 注意 ExtendsContentIntoTitleBar 在 AppWindow.TitleBar 上，
+        // SetTitleBar（指定拖动区）在 Window 上。
+        if (auto tb2 = aw.TitleBar())
+        {
+            tb2.ExtendsContentIntoTitleBar(true);
+        }
+        window.SetTitleBar(tb.drag_area);
+
+        // 托盘最小化：Window.Closed 不可取消，AppWindow.Closing 可以
         aw.Closing([](winrt::Microsoft::UI::Windowing::AppWindow const& sender,
                       winrt::Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
         {
@@ -399,19 +388,15 @@ inline void CreateMainWindowImpl()
             fflush(stdout);
         });
     }
+
+    st->window = window;
     window.Activate();
-    g_window = window;
-    state::main_window = window;
-    state::motion_enabled = settings().animations;
 
     // ============ 全局热键 ============
-    // 热键回调跑在热键线程，调的都是不碰 UI 的动作，所以安全
     static HotkeyManager hotkeys;
     if (hotkeys.start())
     {
         auto& cfg2 = settings();
-        // 每个动作给一组候选，按顺序试 —— 和 Python 版的回退链一致。
-        // 系统自带的 Win+Shift+S / Win+Shift+R 基本一定被 Windows 占着。
         std::vector<HotkeyManager::Binding> binds = {
             { 1, { cfg2.hotkey_snip, L"Ctrl+Alt+S", L"Ctrl+Shift+S", L"Alt+F9" },
               [] { auto r = actions::capture_once(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
@@ -442,11 +427,6 @@ inline void CreateMainWindowImpl()
         }
         fflush(stdout);
     }
-    else
-    {
-        printf("[shell] hotkey thread failed to start\n");
-        fflush(stdout);
-    }
 
     // ============ 托盘 ============
     static TrayIcon tray;
@@ -457,11 +437,10 @@ inline void CreateMainWindowImpl()
         [] { actions::toggle_pause(); },
         [] { actions::stop_recording(); },
         [] { ::PostQuitMessage(0); } });
-    bool trayOk = tray.start(L"WinSnipRec");
+    bool trayOk = tray.start(L"截图工具");
     printf("[shell] tray icon: %s\n", trayOk ? "ok" : "failed");
     fflush(stdout);
 
-    // 热键没全注册上时，托盘弹个气泡说清楚 —— 否则用户按了没反应也不知道为什么
     if (trayOk && state::hotkey_ok < state::hotkey_total)
     {
         std::wstring detail;
