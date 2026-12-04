@@ -146,4 +146,10 @@ inline void CreateMainWindow()
     detail::CreateMainWindowImpl();
 }
 
+// 让调用方把窗口存进自己的成员里，避免全局静态变量的生命周期问题
+inline winrt::Microsoft::UI::Xaml::Window& LastWindow()
+{
+    return g_window;
+}
+
 }  // namespace app

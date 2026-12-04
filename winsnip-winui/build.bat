@@ -23,7 +23,7 @@ set PROJECT=%~dp0..
 set MSVC=E:\VS2022\BuildTools\VC\Tools\MSVC\14.44.35207
 set KITS=E:\WindowsKits\10\Windows Kits\10
 set SDKV=10.0.26100.0
-set CASDK=%PROJECT%\_vsdl
+set CASDK=%PROJECT%\_vsdl18
 set OUT=%~dp0out
 
 if not exist "%OUT%" mkdir "%OUT%"
@@ -41,17 +41,17 @@ set _INC=%_INC%;%KITS%\Include\%SDKV%\um
 set _INC=%_INC%;%KITS%\Include\%SDKV%\shared
 set _INC=%_INC%;%KITS%\Include\%SDKV%\winrt
 set _INC=%_INC%;%CASDK%
-set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.foundation.2.7.0\include
-set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.2.7.0\include
-set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.winui.2.7.0\include
+set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.foundation.1.8.260803002\include
+set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.1.8.260708001\include
+set _INC=%_INC%;%CASDK%\nuget\microsoft.windowsappsdk.winui.1.8.260803003\include
 set INCLUDE=%_INC%
 
 rem ---- 库 ----
 set _LIBDATA=%MSVC%\lib\x64
 set _LIBDATA=%_LIBDATA%;%KITS%\Lib\%SDKV%\ucrt\x64
 set _LIBDATA=%_LIBDATA%;%KITS%\Lib\%SDKV%\um\x64
-set _LIBDATA=%_LIBDATA%;%CASDK%\nuget\microsoft.windowsappsdk.foundation.2.7.0\lib\native\x64
-set _LIBDATA=%_LIBDATA%;%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.2.7.0\lib\native\x64
+set _LIBDATA=%_LIBDATA%;%CASDK%\nuget\microsoft.windowsappsdk.foundation.1.8.260803002\lib\native\x64
+set _LIBDATA=%_LIBDATA%;%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.1.8.260708001\lib\native\x64
 set LIB=%_LIBDATA%
 
 echo [build] compiler:
@@ -83,10 +83,10 @@ rem ---- 把运行时 dll 铺到 exe 旁边（只取 x64，逐个目录显式 co
 echo.
 echo [build] copying x64 runtime dlls
 
-set D1=%CASDK%\nuget\microsoft.windowsappsdk.winui.2.7.0\runtimes-framework\win-x64\native
-set D2=%CASDK%\nuget\microsoft.windowsappsdk.foundation.2.7.0\runtimes-framework\win-x64\native
-set D3=%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.2.7.0\runtimes-framework\win-x64\native
-set D4=%CASDK%\nuget\microsoft.windowsappsdk.foundation.2.7.0\runtimes\win-x64\native
+set D1=%CASDK%\nuget\microsoft.windowsappsdk.winui.1.8.260803003\runtimes-framework\win-x64\native
+set D2=%CASDK%\nuget\microsoft.windowsappsdk.foundation.1.8.260803002\runtimes-framework\win-x64\native
+set D3=%CASDK%\nuget\microsoft.windowsappsdk.interactiveexperiences.1.8.260708001\runtimes-framework\win-x64\native
+set D4=%CASDK%\nuget\microsoft.windowsappsdk.foundation.1.8.260803002\runtimes\win-x64\native
 
 for %%D in ("%D1%" "%D2%" "%D3%" "%D4%") do (
     if exist "%%~D" (
