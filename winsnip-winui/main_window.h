@@ -224,8 +224,13 @@ inline void CreateMainWindowImpl()
         e.item.root.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
     }
 
-    // 默认选中「截图」
-    select(L"capture");
+    // 默认选中「截图」；设了 WINSNIPREC_START_PAGE=settings 时直接进设置页（便于验证）
+    {
+        wchar_t buf[64]{};
+        DWORD n = ::GetEnvironmentVariableW(L"WINSNIPREC_START_PAGE", buf, 64);
+        std::wstring start = (n > 0) ? std::wstring(buf) : L"capture";
+        select(start);
+    }
 
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;

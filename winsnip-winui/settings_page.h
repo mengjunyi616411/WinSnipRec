@@ -1,4 +1,4 @@
-// settings_page.h —— 设置页：7 个分组、32 条设置行
+﻿// settings_page.h —— 设置页：7 个分组、32 条设置行
 //
 // 结构和 Python 版的 winsnip/ui/settings_dialog.py 一一对应：
 // 外观 / 更新 / 录制 / 音频 / 保存位置 / 快捷键 / 开发者
@@ -76,6 +76,11 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
+    // [DEBUG] 其余分组暂时关掉，二分定位崩溃
+#ifndef ITEST_GROUP
+#define ITEST_GROUP 5
+#endif
+#if ITEST_GROUP >= 1
     // ---------------- 更新 ----------------
     root.Children().Append(ui::SectionHeader(L"更新", fg1));
     {
@@ -101,6 +106,10 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
+#endif
+#if ITEST_GROUP >= 2
+#endif
+#if ITEST_GROUP >= 2
     // ---------------- 录制 ----------------
     root.Children().Append(ui::SectionHeader(L"录制", fg1));
     {
@@ -132,6 +141,8 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
+#endif
+#if ITEST_GROUP >= 3
     // ---------------- 音频 ----------------
     root.Children().Append(ui::SectionHeader(L"音频", fg1));
     {
@@ -149,6 +160,8 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
+#endif
+#if ITEST_GROUP >= 4
     // ---------------- 保存位置 ----------------
     root.Children().Append(ui::SectionHeader(L"保存位置", fg1));
     {
@@ -165,6 +178,8 @@ inline ui::ctl::Page MakeSettingsPage()
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
+#endif
+#if ITEST_GROUP >= 5
     // ---------------- 快捷键 ----------------
     root.Children().Append(ui::SectionHeader(L"快捷键", fg1));
     {
@@ -188,6 +203,8 @@ inline ui::ctl::Page MakeSettingsPage()
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
+
+#endif
 
     auto scroll = ui::ctl::ScrollViewer();
     scroll.Content(root);

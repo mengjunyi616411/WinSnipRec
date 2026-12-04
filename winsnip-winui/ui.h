@@ -18,6 +18,7 @@
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Windowing.h>
 
+#include <algorithm>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -44,6 +45,32 @@ inline ctl::TextBlock Text(std::wstring_view s, double size = theme::font_body,
     // TextWrapping 属于 Microsoft::UI::Xaml 命名空间，不是 Controls
     t.TextWrapping(xaml::TextWrapping::Wrap);
     return t;
+}
+
+inline media::SolidColorBrush Brush(winrt::Windows::UI::Color c)
+{
+    return media::SolidColorBrush{ c };
+}
+
+// 取一个"悬停色"：给的色有效就用它，否则在当前底色上提亮一点
+inline media::SolidColorBrush Brightness(winrt::Windows::UI::Color wanted,
+                                         media::Brush const& current,
+                                         winrt::Windows::UI::Color fallback)
+{
+    if (wanted.A != 0)
+    {
+        return Brush(wanted);
+    }
+    if (auto solid = current.try_as<media::SolidColorBrush>())
+    {
+        auto c = solid.Color();
+        return Brush(winrt::Windows::UI::Color{
+            c.A,
+            static_cast<unsigned char>((std::min)(255, c.R + 12)),
+            static_cast<unsigned char>((std::min)(255, c.G + 12)),
+            static_cast<unsigned char>((std::min)(255, c.B + 12)) });
+    }
+    return Brush(fallback);
 }
 
 inline ctl::TextBlock Body(std::wstring_view s) { return Text(s, theme::font_body, 400); }
@@ -175,26 +202,55 @@ inline ctl::ComboBox MakeCombo(std::initializer_list<std::wstring_view> items, i
     return c;
 }
 
-inline ctl::Button MakeButton(std::wstring_view label, bool accent = false)
+// 自绘按钮：不用 ctl::Button —— 它的默认模板依赖 XamlControlsResources，
+// 在 unpackaged 纯代码 C++ 里加载不到，控件建出来后会 0xC0000005 崩掉
+// （实测「更新」组里的三个按钮就是这个原因，内存涨 24 MB 后崩）。
+// Border + TextBlock + Tapped 完全够用，还能精确控制尺寸与配色。
+inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
+                              winrt::Windows::UI::Color accent_color = {},
+                              winrt::Windows::UI::Color normal_bg = {},
+                              winrt::Windows::UI::Color hover_bg = {},
+                              winrt::Windows::UI::Color fg_color = {})
 {
-    ctl::Button b;
-    b.Content(winrt::box_value(winrt::hstring(label)));
+    auto txt = Text(label, theme::font_body, 400);
+    if (fg_color.A != 0)
+    {
+        txt.Foreground(Brush(fg_color));
+    }
+    txt.TextAlignment(xaml::TextAlignment::Center);
+    txt.VerticalAlignment(xaml::VerticalAlignment::Center);
+    txt.HorizontalAlignment(xaml::HorizontalAlignment::Center);
+
+    auto b = ctl::Border();
+    b.Child(txt);
     b.Height(theme::control_height);
     b.MinWidth(88);
-    if (accent)
+    b.Padding({ theme::space_12, 0, theme::space_12, 0 });
+    b.CornerRadius({ theme::radius_control, theme::radius_control,
+                     theme::radius_control, theme::radius_control });
+    b.Background(Brush(normal_bg.A != 0 ? normal_bg
+                                        : winrt::Windows::UI::Colors::Transparent()));
+    b.BorderThickness({ 1, 1, 1, 1 });
+    b.BorderBrush(Brush(winrt::Windows::UI::Color{ 255, 0x3D, 0x3D, 0x3D }));
+
+    if (accent && accent_color.A != 0)
     {
-        auto res = xaml::Application::Current().Resources();
-        if (res.HasKey(winrt::box_value(L"AccentButtonStyle")))
-        {
-            b.Style(res.Lookup(winrt::box_value(L"AccentButtonStyle")).as<xaml::Style>());
-        }
+        b.Background(Brush(accent_color));
+        b.BorderBrush(Brush(accent_color));
+        txt.Foreground(Brush(winrt::Windows::UI::Colors::White()));
     }
+
+    auto hb = Brightness(hover_bg, b.Background(),
+                         winrt::Windows::UI::Color{ 255, 0x3A, 0x3A, 0x3A });
+    auto nb = b.Background();
+    b.PointerEntered([b, hb](auto const&, auto const&) { b.Background(hb); });
+    b.PointerExited([b, nb](auto const&, auto const&) { b.Background(nb); });
+
     return b;
 }
 
-inline media::SolidColorBrush Brush(winrt::Windows::UI::Color c)
-{
-    return media::SolidColorBrush{ c };
-}
+
+
+
 
 }  // namespace ui
