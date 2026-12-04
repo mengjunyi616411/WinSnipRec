@@ -20,6 +20,7 @@
 
 #include <cstdio>
 
+#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "hotkeys.h"
 #include "record_page.h"
 #include "settings_page.h"
+#include "ui_state.h"
 #include "tray.h"
 
 namespace app
@@ -190,6 +192,41 @@ inline void CreateMainWindowImpl()
 
     auto select = [state, fg1, fg2, selBg](std::wstring const& key)
     {
+        // 页面切换的淡入：不碰 Storyboard（那也要 XamlControlsResources），
+        // 直接用 DispatcherQueueTimer 分几拍改 Opacity，稳定且零依赖。
+        auto fade_in = [](ui::xaml::UIElement const& el)
+        {
+            using namespace winrt::Windows::Foundation;
+            if (!el)
+            {
+                return;
+            }
+            if (!state::motion_enabled)
+            {
+                el.Opacity(1.0);
+                return;
+            }
+            el.Opacity(0.0);
+            auto timer = winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer(
+                winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()
+                    .CreateTimer());
+            timer.Interval(TimeSpan{ std::chrono::milliseconds{ 16 } });
+            auto tick = std::make_shared<int>(0);
+            timer.Tick([el, tick, timer](auto const&, auto const&)
+            {
+                *tick += 1;
+                // 10 拍 * 16ms ≈ 160ms，前快后慢的缓出
+                double v = (*tick) / 10.0;
+                if (v >= 1.0)
+                {
+                    el.Opacity(1.0);
+                    timer.Stop();
+                    return;
+                }
+                el.Opacity(v * (2.0 - v));
+            });
+            timer.Start();
+        };
         for (auto& e : *state->entries)
         {
             SetNavSelected(e.item, e.key == key, fg2, fg1, selBg);
@@ -215,15 +252,19 @@ inline void CreateMainWindowImpl()
                                  ui::theme::space_32, ui::theme::space_32 });
                     ph.Children().Append(ui::Title(L"设置（占位）"));
                     state->host.Children().Append(ph);
+                    fade_in(ph);
                 }
                 else
                 {
-                    state->host.Children().Append(MakeSettingsPage());
+                    auto page = MakeSettingsPage();
+                    state->host.Children().Append(page);
+                    fade_in(page);
                 }
             }
             else if (e.panel)
             {
                 state->host.Children().Append(e.panel);
+                fade_in(e.panel);
             }
             break;
         }
@@ -342,9 +383,26 @@ inline void CreateMainWindowImpl()
     {
         aw.Resize({ 1100, 780 });
         aw.Title(L"WinSnipRec — WinUI 3 骨架");
+
+        // 托盘最小化：Window.Closed 不可取消，但 AppWindow.Closing 可以。
+        // 开「最小化到托盘」时拦下关闭，把窗口隐藏起来，进程继续跑。
+        aw.Closing([](winrt::Microsoft::UI::Windowing::AppWindow const& sender,
+                      winrt::Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
+        {
+            if (!settings().minimize_to_tray)
+            {
+                return;
+            }
+            args.Cancel(true);
+            sender.Hide();
+            printf("[shell] 已最小化到托盘（托盘图标可唤回）\n");
+            fflush(stdout);
+        });
     }
     window.Activate();
     g_window = window;
+    state::main_window = window;
+    state::motion_enabled = settings().animations;
 
     // ============ 全局热键 ============
     // 热键回调跑在热键线程，调的都是不碰 UI 的动作，所以安全
@@ -363,8 +421,12 @@ inline void CreateMainWindowImpl()
               [] { auto r = actions::stop_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
         };
         int n = hotkeys.bind(binds);
-        printf("[shell] hotkeys registered %d/4", n);
-        for (auto const& f : hotkeys.failed())
+        state::hotkey_ok = n;
+        state::hotkey_total = static_cast<int>(binds.size());
+        state::hotkey_failed = hotkeys.failed();
+
+        printf("[shell] hotkeys registered %d/%d", n, state::hotkey_total);
+        for (auto const& f : state::hotkey_failed)
         {
             printf("  failed:");
             wprintf(L"%ls", f.c_str());
@@ -390,6 +452,20 @@ inline void CreateMainWindowImpl()
     bool trayOk = tray.start(L"WinSnipRec");
     printf("[shell] tray icon: %s\n", trayOk ? "ok" : "failed");
     fflush(stdout);
+
+    // 热键没全注册上时，托盘弹个气泡说清楚 —— 否则用户按了没反应也不知道为什么
+    if (trayOk && state::hotkey_ok < state::hotkey_total)
+    {
+        std::wstring detail;
+        for (auto const& f : state::hotkey_failed)
+        {
+            if (!detail.empty()) { detail += L"、"; }
+            detail += f;
+        }
+        wchar_t title[128]{};
+        swprintf_s(title, L"热键只注册上 %d/%d", state::hotkey_ok, state::hotkey_total);
+        tray.notify(title, detail + L" 被其它程序占用，可在设置里改键位");
+    }
 }
 
 }  // namespace detail

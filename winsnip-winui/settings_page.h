@@ -15,6 +15,7 @@
 
 #include "config.h"
 #include "input_box.h"
+#include "ui_state.h"
 #include "ui.h"
 
 namespace app
@@ -408,9 +409,38 @@ inline ui::ctl::Page MakeSettingsPage()
         box.Children().Append(hotkeyRow(L"录屏", L"任意界面按下即开始框选", cfg.hotkey_record));
         box.Children().Append(hotkeyRow(L"暂停 / 继续", L"录制过程中生效", cfg.hotkey_pause));
         box.Children().Append(hotkeyRow(L"停止", L"录制过程中生效", cfg.hotkey_stop));
-        auto hotkeyHint = ui::Caption(L"改完重启程序生效（热键在启动时注册）");
-        hotkeyHint.Foreground(fg2);
+        // 真实注册结果：多少条成功、哪些被占用
+        auto hotkeyHint = ui::Caption(L"");
         hotkeyHint.Margin({ 0, ui::theme::space_8, 0, 0 });
+        if (state::hotkey_total > 0)
+        {
+            if (state::hotkey_ok == state::hotkey_total)
+            {
+                hotkeyHint.Text(L"4 条热键全部生效 ✓　改键位后需重启程序重新注册");
+                hotkeyHint.Foreground(fg2);
+            }
+            else
+            {
+                std::wstring detail;
+                for (auto const& f : state::hotkey_failed)
+                {
+                    if (!detail.empty()) { detail += L"、"; }
+                    detail += f;
+                }
+                wchar_t buf[512]{};
+                swprintf_s(buf,
+                           L"只注册上 %d/%d —— %ls 被其它程序占用，点上面的按钮换个组合再重启",
+                           state::hotkey_ok, state::hotkey_total, detail.c_str());
+                hotkeyHint.Text(buf);
+                // 失败时用告警色（accent 的对比色不好找，用橙）
+                hotkeyHint.Foreground(ui::Brush(ui::theme::rgb(0xFF, 0xB9, 0x00)));
+            }
+        }
+        else
+        {
+            hotkeyHint.Text(L"热键还没注册（改键位后需重启程序）");
+            hotkeyHint.Foreground(fg2);
+        }
         box.Children().Append(hotkeyHint);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
