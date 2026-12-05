@@ -22,11 +22,13 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "actions.h"
 #include "command_bar.h"
 #include "config.h"
+#include "fluent_menu.h"
 #include "hotkey_hint.h"
 #include "hotkeys.h"
 #include "pipe_client.h"
@@ -55,6 +57,8 @@ struct MainState
     std::wstring shape = L"rectangle";
     winrt::Microsoft::UI::Xaml::Window window{ nullptr };
     HotkeyHint hint;
+    // 菜单浮层：铺满窗口的 Grid，平时 Collapsed，点菜单时把 FluentMenu 塞进来
+    ui::ctl::Grid menu_layer{ nullptr };
     Segmented segmented;
     ui::ctl::Border shape_button{ nullptr };
     ui::ctl::Border audio_button{ nullptr };
@@ -273,108 +277,160 @@ inline void CreateMainWindowImpl()
         fflush(stdout);
     };
 
-    auto on_shape = [st, fg1, fg2] {
-        auto hwnd = hwnd_of(st->window);
-        if (!hwnd) { return; }
-        // 在鼠标位置弹出（绝对不能用 (0,0)，见 popup_menu.h 注释）
-        POINT pt{};
-        ::GetCursorPos(&pt);
-
-        std::vector<MenuItem> items;
-        int id = 1;
-        for (auto const& [key, label] : std::vector<std::pair<std::wstring, std::wstring>>{
-                 { L"rectangle", L"矩形" },
-                 { L"window", L"窗口" },
-                 { L"fullscreen", L"全屏" },
-                 { L"freeform", L"自由形状" } })
+    // 弹自绘菜单：把 FluentMenu 塞进 menu_layer，关闭时清空
+    auto popup_menu = [st, c](std::vector<MenuEntry> entries)
+    {
+        if (!st->menu_layer)
         {
-            items.push_back(MenuItem{ id++, label, key == st->shape, false, true });
+            return;
         }
-        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
-        if (picked <= 0) { return; }
-        st->shape = items[picked - 1].label == L"矩形"     ? L"rectangle"
-                    : items[picked - 1].label == L"窗口"   ? L"window"
-                    : items[picked - 1].label == L"全屏"   ? L"fullscreen"
-                                                            : L"freeform";
-        settings().last_shape = st->shape;
-        settings().save();
-        // 换图标
-        if (auto child = st->shape_button.Child())
-        {
-            if (auto row = child.try_as<ui::ctl::StackPanel>())
+        auto layer = st->menu_layer;
+        layer.Children().Clear();
+
+        auto menu = FluentMenu::Make(
+            std::move(entries),
+            ui::theme::rgb(0x2C, 0x2C, 0x2C),   // 面板底
+            c.text_primary,                     // 文字
+            ui::theme::rgb(0x6E, 0x6E, 0x6E),   // 禁用文字
+            c.accent,                           // accent（竖条 + 对号）
+            ui::theme::rgb(0xFF, 0xFF, 0xFF),   // 悬停底（alpha 由菜单内部取 13/255）
+            c.separator,                        // 分隔线
+            [layer]
             {
-                if (auto first = row.Children().GetAt(0).try_as<ui::ctl::FontIcon>())
+                layer.Children().Clear();
+                layer.Visibility(ui::xaml::Visibility::Collapsed);
+            });
+        layer.Children().Append(menu.overlay());
+        layer.Visibility(ui::xaml::Visibility::Visible);
+        menu.place_at(60, 110, 620, 287);
+    };
+
+    auto on_shape = [st, fg1, fg2, popup_menu] {
+        std::vector<MenuEntry> items;
+        for (auto const& [key, label, glyph] :
+             std::vector<std::tuple<std::wstring, std::wstring, std::wstring>>{
+                 { L"rectangle", L"矩形",     L"\uE7C4" },
+                 { L"window",    L"窗口",     L"\uE737" },
+                 { L"fullscreen", L"全屏",    L"\uE740" },
+                 { L"freeform",  L"自由形状", L"\uE7C5" } })
+        {
+            MenuEntry e;
+            e.label = label;
+            e.glyph = glyph;
+            e.checked = (key == st->shape);
+            e.radio = true;          // 单选组：不画对号，只画左蓝条
+            e.on_activate = [st, key] {
+                st->shape = key;
+                settings().last_shape = key;
+                settings().save();
+                if (auto child = st->shape_button.Child())
                 {
-                    first.Glyph(winrt::hstring(shape_glyph(st->shape)));
+                    if (auto row = child.try_as<ui::ctl::StackPanel>())
+                    {
+                        if (auto first = row.Children().GetAt(0).try_as<ui::ctl::FontIcon>())
+                        {
+                            first.Glyph(winrt::hstring(shape_glyph(st->shape)));
+                        }
+                    }
                 }
-            }
+            };
+            items.push_back(e);
         }
+        popup_menu(std::move(items));
     };
 
-    auto on_audio = [st] {
-        auto hwnd = hwnd_of(st->window);
-        if (!hwnd) { return; }
-        POINT pt{};
-        ::GetCursorPos(&pt);
+    auto on_audio = [st, popup_menu] {
         auto& cfg = settings();
-        std::vector<MenuItem> items = {
-            MenuItem{ 1, L"麦克风", cfg.mic_enabled, false, true },
-            MenuItem{ 2, L"系统声音", cfg.system_audio, false, true },
-            MenuItem{ 0, L"", false, true, false },
-            MenuItem{ 3, L"都不录", !cfg.mic_enabled && !cfg.system_audio, false, true },
+        std::vector<MenuEntry> items;
+
+        MenuEntry mic;
+        mic.label = L"麦克风";
+        mic.glyph = L"\uE720";
+        mic.checked = cfg.mic_enabled;
+        mic.on_activate = [] {
+            auto& c2 = settings();
+            c2.mic_enabled = !c2.mic_enabled;
+            c2.save();
         };
-        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
-        if (picked <= 0) { return; }
-        if (picked == 1) { cfg.mic_enabled = !cfg.mic_enabled; }
-        if (picked == 2) { cfg.system_audio = !cfg.system_audio; }
-        if (picked == 3) { cfg.mic_enabled = false; cfg.system_audio = false; }
-        cfg.save();
+        items.push_back(mic);
+
+        MenuEntry loop;
+        loop.label = L"系统声音";
+        loop.glyph = L"\uE767";
+        loop.checked = cfg.system_audio;
+        loop.on_activate = [] {
+            auto& c2 = settings();
+            c2.system_audio = !c2.system_audio;
+            c2.save();
+        };
+        items.push_back(loop);
+
+        MenuEntry sep;
+        sep.separator = true;
+        items.push_back(sep);
+
+        MenuEntry none;
+        none.label = L"都不录";
+        none.checked = (!cfg.mic_enabled && !cfg.system_audio);
+        none.radio = true;
+        none.on_activate = [] {
+            auto& c2 = settings();
+            c2.mic_enabled = false;
+            c2.system_audio = false;
+            c2.save();
+        };
+        items.push_back(none);
+
+        popup_menu(std::move(items));
     };
 
-    auto on_more = [st] {
-        auto hwnd = hwnd_of(st->window);
-        if (!hwnd) { return; }
-        POINT pt{};
-        ::GetCursorPos(&pt);
+    auto on_more = [st, popup_menu] {
         auto& cfg = settings();
-        std::vector<MenuItem> items = {
-            MenuItem{ 1, L"设置…", false, false, true },
-            MenuItem{ 2, L"打开保存文件夹", false, false, true },
-            MenuItem{ 3, L"开机自动启动", startup::is_enabled(), false, true },
-            MenuItem{ 6, L"启动录制服务", false, false, true },
-            MenuItem{ 0, L"", false, true, false },
-            MenuItem{ 4, L"关于", false, false, true },
-            MenuItem{ 5, L"退出", false, false, true },
+        std::vector<MenuEntry> items;
+
+        MenuEntry settings_e;
+        settings_e.label = L"设置…";
+        settings_e.glyph = L"\uE713";
+        settings_e.on_activate = [st] { open_settings_window(st->window); };
+        items.push_back(settings_e);
+
+        MenuEntry folder;
+        folder.label = L"打开保存文件夹";
+        folder.glyph = L"\uE838";
+        folder.on_activate = [] {
+            ::ShellExecuteW(nullptr, L"open", settings().image_dir.c_str(),
+                            nullptr, nullptr, SW_SHOWNORMAL);
         };
-        int picked = show_popup_menu(hwnd, pt.x, pt.y, items);
-        if (picked <= 0) { return; }
-        switch (picked)
-        {
-        case 1: open_settings_window(st->window); break;
-        case 2:
-            ::ShellExecuteW(nullptr, L"open", cfg.image_dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            break;
-        case 3:
-        {
+        items.push_back(folder);
+
+        MenuEntry autostart;
+        autostart.label = L"开机自动启动";
+        autostart.glyph = L"\uE7E8";
+        autostart.checked = startup::is_enabled();
+        autostart.on_activate = [st] {
             auto [ok, msg] = startup::toggle();
             printf("[main] 开机自启 %s：", ok ? "ok" : "FAILED");
             wprintf(L"%ls\n", msg.c_str());
             fflush(stdout);
-            // 结果用消息框说清楚（托盘气泡没开时看不见）
+            auto hwnd = hwnd_of(st->window);
             wchar_t text[1024]{};
             swprintf_s(text, L"%ls\n\n当前状态：%ls",
                        msg.c_str(), startup::describe().c_str());
             ::MessageBoxW(hwnd, text, L"开机自动启动",
                           MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-            break;
-        }
-        case 6:
-        {
+        };
+        items.push_back(autostart);
+
+        MenuEntry service;
+        service.label = L"启动录制服务";
+        service.glyph = L"\uE768";
+        service.on_activate = [st] {
+            auto hwnd = hwnd_of(st->window);
             if (ipc::service_alive())
             {
                 ::MessageBoxW(hwnd, L"录制服务已经在跑了。", L"启动录制服务",
                               MB_OK | MB_ICONINFORMATION);
-                break;
+                return;
             }
             std::wstring err;
             bool ok = spawn_recorder_service(&err);
@@ -394,21 +450,35 @@ inline void CreateMainWindowImpl()
                 swprintf_s(text, L"启动失败：%ls", err.c_str());
                 ::MessageBoxW(hwnd, text, L"启动录制服务", MB_OK | MB_ICONWARNING);
             }
-            break;
-        }
-        case 4:
+        };
+        items.push_back(service);
+
+        MenuEntry sep;
+        sep.separator = true;
+        items.push_back(sep);
+
+        MenuEntry about;
+        about.label = L"关于";
+        about.glyph = L"\uE946";
+        about.on_activate = [st] {
+            auto hwnd = hwnd_of(st->window);
             ::MessageBoxW(hwnd,
                           L"WinSnipRec（C++/WinUI 3 原型）\n\n"
-                          L"界面按 Python 版主界面的布局重建：\n"
-                          L"标题栏 44px + 命令栏 56px + 提示区。\n"
+                          L"界面按 Python 版主界面的布局重建。\n"
                           L"设置复用同一份 settings.json。",
                           L"关于", MB_OK | MB_ICONINFORMATION);
-            break;
-        case 5:
+        };
+        items.push_back(about);
+
+        MenuEntry quit;
+        quit.label = L"退出";
+        quit.glyph = L"\uE7E8";
+        quit.on_activate = [st] {
             if (auto aw = st->window.AppWindow()) { aw.Destroy(); }
-            break;
-        default: break;
-        }
+        };
+        items.push_back(quit);
+
+        popup_menu(std::move(items));
     };
 
     auto cmd = MakeCommandBar(
@@ -441,6 +511,16 @@ inline void CreateMainWindowImpl()
     content.Children().Append(st->hint.root());
     ui::ctl::Grid::SetRow(content, 2);
     root.Children().Append(content);
+
+    // ---- 菜单浮层（比内容高一层，比光效低一层）----
+    {
+        auto layer = ui::ctl::Grid();
+        layer.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
+        layer.Visibility(ui::xaml::Visibility::Collapsed);
+        ui::ctl::Grid::SetRowSpan(layer, 3);
+        root.Children().Append(layer);
+        st->menu_layer = layer;
+    }
 
     // ---- 悬停光效（最上层，纯装饰不吃事件）----
     {
