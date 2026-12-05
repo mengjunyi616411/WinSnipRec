@@ -56,3 +56,4 @@ _pytest/
 dist/recorder_svc/
 build/recorder_svc/
 _insttest/
+_insttest*
