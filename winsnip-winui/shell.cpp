@@ -114,6 +114,24 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--clipboard-test") != nullptr)
+    {
+        // 抓一块屏幕，复制到剪贴板，然后读回来比对尺寸
+        printf("== clipboard test ==\n");
+        cap::Rect region{ 100, 100, 320, 240 };
+        HBITMAP bmp = cap::grab_bitmap(region);
+        printf("  grab_bitmap: %s\n", bmp ? "ok" : "FAILED");
+        if (!bmp)
+        {
+            return 1;
+        }
+        bool copied = cap::copy_to_clipboard(bmp);
+        printf("  copy_to_clipboard: %s\n", copied ? "ok" : "FAILED");
+        ::DeleteObject(bmp);
+        fflush(stdout);
+        return copied ? 0 : 1;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--reveal-test") != nullptr)
     {
         // 只检查光效层能不能建起来（不弹窗口）

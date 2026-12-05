@@ -15,6 +15,7 @@
 #include <string>
 
 #include "capture.h"
+#include "countdown.h"
 #include "config.h"
 #include "json_lite.h"
 #include "pipe_client.h"
@@ -47,15 +48,31 @@ inline ActionResult capture_once()
     auto& cfg = settings();
     auto path = cap::join(cfg.image_dir, cap::default_filename());
 
-    char const* why = "";
-    if (!cap::grab_to_png(region, path, &why))
+    // 先抓成 HBITMAP，既能存盘也能进剪贴板（不用抓两遍）
+    HBITMAP bmp = cap::grab_bitmap(region);
+    if (!bmp)
     {
-        r.message = L"保存失败：" + jsonlite::widen(why);
+        r.message = L"抓屏失败";
+        return r;
+    }
+
+    bool copied = false;
+    if (cfg.copy_image_to_clipboard)
+    {
+        copied = cap::copy_to_clipboard(bmp);
+    }
+
+    bool saved = cap::save_png(bmp, path);
+    ::DeleteObject(bmp);
+
+    if (!saved)
+    {
+        r.message = L"保存失败";
         return r;
     }
     r.ok = true;
     r.file = path;
-    r.message = L"已保存：" + path;
+    r.message = (copied ? L"已复制到剪贴板，并保存：" : L"已保存：") + path;
     if (cfg.open_folder_when_done)
     {
         ::ShellExecuteW(nullptr, L"open", L"explorer.exe",
@@ -82,6 +99,13 @@ inline ActionResult start_recording()
     }
 
     auto& cfg = settings();
+
+    // 框选完先倒数（Python 版 CountdownOverlay 的行为），再发 start
+    if (cfg.countdown > 0)
+    {
+        run_countdown(region, cfg.countdown);
+    }
+
     jsonlite::Object req = ipc::make_request("start");
     req["x"] = jsonlite::Value::make_num(region.x);
     req["y"] = jsonlite::Value::make_num(region.y);
