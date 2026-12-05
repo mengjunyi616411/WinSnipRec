@@ -22,6 +22,7 @@
 #include "config.h"
 #include "control_bar.h"
 #include "i18n.h"
+#include "onboarding.h"
 #include "update.h"
 #include "preview_window.h"
 #include "startup.h"
@@ -97,6 +98,24 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
     app::i18n::set_language(app::settings().language);
     wprintf(L"[shell] i18n: requested=%ls -> active=%ls\n",
             app::settings().language.c_str(), app::i18n::language().c_str());
+
+    // 引导窗口必须在 XAML 框架起来之后（也就是这里）才能建，
+    // 所以 --onboarding-test 在这里处理，而不是 main() 开头。
+    if (wcsstr(::GetCommandLineW(), L"--onboarding-test") != nullptr)
+    {
+        printf("[shell] 弹出引导窗口\n");
+        fflush(stdout);
+        try
+        {
+            app::show_onboarding();
+            printf("[shell] 引导窗口已弹出\n");
+        }
+        catch (winrt::hresult_error const& ex)
+        {
+            printf("[shell] 引导失败 0x%08X\n", static_cast<unsigned>(ex.code()));
+        }
+        fflush(stdout);
+    }
 
     printf("[shell] window created, held by App\n");
         fflush(stdout);
