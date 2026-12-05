@@ -238,8 +238,15 @@ public:
 
     ui::ctl::Grid overlay() const { return overlay_; }
 
-    // 把面板摆到窗口内 (x, y)，并夹在窗口范围内
-    void place_at(double x, double y, double window_w, double window_h)
+    // 把面板摆到窗口内。
+    //   anchor_x / anchor_y  按钮在窗口内的左上角
+    //   anchor_w / anchor_h  按钮尺寸
+    //   right_align          true = 面板右边缘对齐按钮右边缘（命令栏最右的「⋯」用）
+    //                        false = 面板左边缘对齐按钮左边缘
+    void place_at(double anchor_x, double anchor_y,
+                  double anchor_w, double anchor_h,
+                  double window_w, double window_h,
+                  bool right_align)
     {
         if (!panel_)
         {
@@ -257,10 +264,17 @@ public:
             }
             h += 8;
         }
+
+        // 贴着按钮下沿 4px
+        double x = right_align ? (anchor_x + anchor_w - w) : anchor_x;
+        double y = anchor_y + anchor_h + 4;
+
+        // 夹在窗口内
         if (x + w > window_w - 8) { x = window_w - w - 8; }
-        if (y + h > window_h - 8) { y = window_h - h - 8; }
         if (x < 8) { x = 8; }
+        if (y + h > window_h - 8) { y = window_h - h - 8; }
         if (y < 8) { y = 8; }
+
         panel_.Margin({ x, y, 0, 0 });
     }
 

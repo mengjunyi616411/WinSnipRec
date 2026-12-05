@@ -62,6 +62,7 @@ struct MainState
     Segmented segmented;
     ui::ctl::Border shape_button{ nullptr };
     ui::ctl::Border audio_button{ nullptr };
+    ui::ctl::Border more_button{ nullptr };
 };
 
 // 形状的图标码位（Segoe Fluent Icons）
@@ -285,10 +286,15 @@ inline void CreateMainWindowImpl()
         fflush(stdout);
     };
 
-    // 弹自绘菜单：把 FluentMenu 塞进 menu_layer，关闭时清空
-    auto popup_menu = [st, c](std::vector<MenuEntry> entries)
+    // 弹自绘菜单。
+    // anchor：从哪个按钮弹出（拿它的位置和尺寸算菜单位置）
+    // right_align：true 让面板右边缘对齐按钮右边缘（最右的「⋯」用）
+    auto popup_menu = [st, c, root](
+                          ui::ctl::Border anchor,
+                          bool right_align,
+                          std::vector<MenuEntry> entries)
     {
-        if (!st->menu_layer)
+        if (!st->menu_layer || !anchor)
         {
             return;
         }
@@ -297,12 +303,12 @@ inline void CreateMainWindowImpl()
 
         auto menu = FluentMenu::Make(
             std::move(entries),
-            ui::theme::rgb(0x2C, 0x2C, 0x2C),   // 面板底
-            c.text_primary,                     // 文字
-            ui::theme::rgb(0x6E, 0x6E, 0x6E),   // 禁用文字
-            c.accent,                           // accent（竖条 + 对号）
-            ui::theme::rgb(0xFF, 0xFF, 0xFF),   // 悬停底（alpha 由菜单内部取 13/255）
-            c.separator,                        // 分隔线
+            ui::theme::rgb(0x2C, 0x2C, 0x2C),
+            c.text_primary,
+            ui::theme::rgb(0x6E, 0x6E, 0x6E),
+            c.accent,
+            ui::theme::rgb(0xFF, 0xFF, 0xFF),
+            c.separator,
             [layer]
             {
                 layer.Children().Clear();
@@ -310,7 +316,19 @@ inline void CreateMainWindowImpl()
             });
         layer.Children().Append(menu.overlay());
         layer.Visibility(ui::xaml::Visibility::Visible);
-        menu.place_at(60, 110, 620, 287);
+
+        // 按钮在 root 坐标系里的位置
+        auto root_el = root;
+        double ax = 0, ay = 0, aw = 0, ah = 0;
+        if (auto fe = anchor.try_as<ui::xaml::FrameworkElement>())
+        {
+            aw = fe.ActualWidth();
+            ah = fe.ActualHeight();
+            auto pt = fe.TransformToVisual(root_el).TransformPoint({ 0, 0 });
+            ax = pt.X;
+            ay = pt.Y;
+        }
+        menu.place_at(ax, ay, aw, ah, 620.0, 287.0, right_align);
     };
 
     auto on_shape = [st, fg1, fg2, popup_menu] {
@@ -344,7 +362,7 @@ inline void CreateMainWindowImpl()
             };
             items.push_back(e);
         }
-        popup_menu(std::move(items));
+        popup_menu(st->shape_button, /*right_align=*/false, std::move(items));
     };
 
     auto on_audio = [st, popup_menu] {
@@ -389,7 +407,7 @@ inline void CreateMainWindowImpl()
         };
         items.push_back(none);
 
-        popup_menu(std::move(items));
+        popup_menu(st->audio_button, /*right_align=*/false, std::move(items));
     };
 
     auto on_more = [st, popup_menu] {
@@ -486,7 +504,7 @@ inline void CreateMainWindowImpl()
         };
         items.push_back(quit);
 
-        popup_menu(std::move(items));
+        popup_menu(st->more_button, /*right_align=*/true, std::move(items));
     };
 
     auto cmd = MakeCommandBar(
@@ -498,6 +516,7 @@ inline void CreateMainWindowImpl()
     st->segmented = cmd.segmented;
     st->shape_button = cmd.shape_button;
     st->audio_button = cmd.audio_button;
+    st->more_button = cmd.more_button;
     ui::ctl::Grid::SetRow(cmd.root, 1);
     root.Children().Append(cmd.root);
 

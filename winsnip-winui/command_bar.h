@@ -119,6 +119,7 @@ struct CommandBar
     Segmented segmented;
     ui::ctl::Border shape_button{ nullptr };
     ui::ctl::Border audio_button{ nullptr };
+    ui::ctl::Border more_button{ nullptr };   // 「⋯」，菜单要从它旁边弹出
 };
 
 inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
@@ -177,6 +178,7 @@ inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
     ui::ctl::Grid::SetColumn(more, 1);
     bar.Children().Append(more);
 
+    cb.more_button = more;
     cb.root = bar;
     return cb;
 }
