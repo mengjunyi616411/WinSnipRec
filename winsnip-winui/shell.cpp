@@ -94,14 +94,17 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
             fflush(stdout);
         }
 
+        // 语言必须在建窗口**之前**就定好 —— 窗口里的字符串是建的时候
+        // 用 i18n::t() 算出来的，晚了就永远是旧语言。
+        app::i18n::set_language(app::settings().language);
+        wprintf(L"[shell] i18n: requested=%ls -> active=%ls\n",
+                app::settings().language.c_str(), app::i18n::language().c_str());
+        fflush(stdout);
+
         app::CreateMainWindow();
         // 关键：窗口必须由 App 成员持有。只放全局 inline 变量时，
         // 15 秒左右 GC 会连窗口一起回收（现象：窗口自己消失，退出码为空）。
         m_window = app::LastWindow();
-        // 读完设置后立刻把语言灌给 i18n（之后所有 t() 都用这个）
-    app::i18n::set_language(app::settings().language);
-    wprintf(L"[shell] i18n: requested=%ls -> active=%ls\n",
-            app::settings().language.c_str(), app::i18n::language().c_str());
 
     // 引导窗口必须在 XAML 框架起来之后（也就是这里）才能建，
     // 所以 --onboarding-test 在这里处理，而不是 main() 开头。
