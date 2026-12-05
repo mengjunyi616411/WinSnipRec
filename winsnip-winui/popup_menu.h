@@ -9,6 +9,9 @@
 
 #include <windows.h>
 
+#include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.h>
+
 #include <functional>
 #include <string>
 #include <vector>

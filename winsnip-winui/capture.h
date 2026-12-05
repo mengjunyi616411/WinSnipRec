@@ -10,6 +10,7 @@
 #pragma once
 
 #include <windows.h>
+#include <gdiplus.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -193,6 +194,44 @@ inline bool grab_to_png(Rect const& screen, std::wstring const& path,
         return fail("WIC save failed");
     }
     return true;
+}
+
+// 把 PNG 文件解码成 HBITMAP。
+//
+// 用 GDI+ 而不是 WIC —— wincodec.h 里没有 CreateHBITMAPFromSource
+// （那是 IWICImagingFactory2 的文档 API，但这个 SDK 的头里没声明），
+// 而 IWICBitmap 也没有 GetHBITMAP。手工从 IWICBitmapSource 读像素再
+// CreateDIBitmap 太长，GDI+ 的 Bitmap::FromFile + GetHBITMAP 一行搞定。
+//
+// GDI+ 需要一次性初始化，这里用函数内静态变量保证只做一次。
+inline HBITMAP load_png_as_bitmap(std::wstring const& path)
+{
+    static bool gdi_ready = false;
+    if (!gdi_ready)
+    {
+        Gdiplus::GdiplusStartupInput input;
+        ULONG_PTR token = 0;
+        if (Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok)
+        {
+            gdi_ready = true;
+        }
+        else
+        {
+            return nullptr;
+        }
+    }
+
+    Gdiplus::Bitmap bmp(path.c_str(), FALSE);
+    if (bmp.GetLastStatus() != Gdiplus::Ok)
+    {
+        return nullptr;
+    }
+    HBITMAP out = nullptr;
+    if (bmp.GetHBITMAP(Gdiplus::Color(255, 0, 0, 0), &out) != Gdiplus::Ok)
+    {
+        return nullptr;
+    }
+    return out;
 }
 
 // 把 HBITMAP 复制到剪贴板（CF_DIB）。

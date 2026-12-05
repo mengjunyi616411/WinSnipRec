@@ -20,6 +20,7 @@
 #include "json_lite.h"
 #include "pipe_client.h"
 #include "region_picker.h"
+#include "preview_window.h"
 
 namespace app
 {
@@ -73,6 +74,9 @@ inline ActionResult capture_once()
     r.ok = true;
     r.file = path;
     r.message = (copied ? L"已复制到剪贴板，并保存：" : L"已保存：") + path;
+
+    // 截图后弹预览窗口（照 Python 版 _capture_screenshot 的流程）
+    show_preview_window(path);
     if (cfg.open_folder_when_done)
     {
         ::ShellExecuteW(nullptr, L"open", L"explorer.exe",

@@ -20,6 +20,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "preview_window.h"
 #include "startup.h"
 #include "input_box.h"
 #include "pipe_client.h"
@@ -114,6 +115,49 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--preview-test") != nullptr)
+    {
+        // 先抓一张图存盘，再弹预览窗口，跑 15 秒后退出
+        ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+        wchar_t exe[MAX_PATH]{};
+        ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring dir(exe);
+        dir = dir.substr(0, dir.find_last_of(L'\\'));
+        auto shot = cap::join(dir, cap::default_filename(L"预览测试"));
+        char const* why = "";
+        bool ok = cap::grab_to_png(cap::Rect{ 0, 0, 480, 320 }, shot, &why);
+        printf("[preview] 抓图 %s -> ", ok ? "ok" : "FAILED");
+        wprintf(L"%ls\n", shot.c_str());
+        fflush(stdout);
+        if (!ok)
+        {
+            return 1;
+        }
+
+        printf("[preview] 弹窗口…\n");
+        fflush(stdout);
+        app::show_preview_window(shot);
+
+        // 跑消息循环，15 秒或窗口关闭后退出
+        DWORD start = ::GetTickCount();
+        MSG msg{};
+        while (::GetTickCount() - start < 15000)
+        {
+            while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_QUIT) { goto done; }
+                ::TranslateMessage(&msg);
+                ::DispatchMessageW(&msg);
+            }
+            ::Sleep(50);
+        }
+    done:
+        printf("[preview] 结束\n");
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--clipboard-test") != nullptr)
     {
         // 抓一块屏幕，复制到剪贴板，然后读回来比对尺寸
