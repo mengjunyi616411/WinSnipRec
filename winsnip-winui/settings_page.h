@@ -17,6 +17,7 @@
 #include "input_box.h"
 #include "ui_state.h"
 #include "startup.h"
+#include "toast.h"
 #include "easter_egg.h"
 #include "update.h"
 #include "ui.h"
@@ -79,6 +80,10 @@ inline ui::ctl::ComboBox BindCombo(ChoiceMap const& m, std::wstring& target,
             {
                 *target_ptr = (*values)[i];
                 settings().save();
+                if (save_error() != 0)
+                {
+                    show_toast(L"配置保存失败", L"没有写 settings.json 的权限", L"\uE783");
+                }
                 if (after) { after(); }
             }
         }
@@ -93,6 +98,10 @@ inline ui::ctl::ToggleSwitch BindToggle(bool& target, std::function<void()> afte
     {
         *target_ptr = v;
         settings().save();
+        if (save_error() != 0)
+        {
+            show_toast(L"配置保存失败", L"没有写 settings.json 的权限", L"\uE783");
+        }
         if (after) { after(); }
     });
 }

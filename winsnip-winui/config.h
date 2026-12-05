@@ -109,6 +109,14 @@ inline std::wstring user_subdir(wchar_t const* sub)
 inline std::wstring default_videos_dir() { return user_subdir(L"Videos\\录制"); }
 inline std::wstring default_pictures_dir() { return user_subdir(L"Pictures\\屏幕截图"); }
 
+// 上一次 save() 的结果：0 = 成功，否则是 Win32 错误码。
+// 界面可以查这个值提示用户（比如 %APPDATA% 没权限时）。
+inline DWORD& save_error()
+{
+    static DWORD err = 0;
+    return err;
+}
+
 // ---------------------------------------------------------------------------
 // 设置
 // ---------------------------------------------------------------------------
@@ -273,16 +281,21 @@ struct Settings
                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (f == INVALID_HANDLE_VALUE)
         {
-            printf("[config] CreateFileW failed err=%lu for ", ::GetLastError());
+            DWORD err = ::GetLastError();
+            printf("[config] CreateFileW failed err=%lu for ", err);
             wprintf(L"%ls\n", path.c_str());
             fflush(stdout);
+            save_error() = err;
             return;
         }
+        save_error() = 0;
         DWORD written = 0;
         BOOL ok = ::WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        DWORD werr = ok ? 0 : ::GetLastError();
         ::CloseHandle(f);
+        save_error() = werr;
         printf("[config] save: bytes=%lu/%zu ok=%d err=%lu\n",
-               written, text.size(), ok ? 1 : 0, ok ? 0UL : ::GetLastError());
+               written, text.size(), ok ? 1 : 0, werr);
         fflush(stdout);
     }
 
