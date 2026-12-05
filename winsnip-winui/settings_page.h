@@ -151,10 +151,96 @@ inline ui::ctl::Page MakeSettingsPage()
                    ui::theme::space_24, ui::theme::space_32 });
     root.Spacing(ui::theme::space_4);
 
+    // 所有设置行都记下来，供搜索过滤用
+    struct FilterRow
+    {
+        ui::ctl::Grid root{ nullptr };
+        std::wstring haystack;   // 标题 + 副标题，小写，用于匹配
+    };
+    auto rows = std::make_shared<std::vector<FilterRow>>();
+
+    auto addRow = [rows, fg1, fg2, divider](ui::ctl::StackPanel& box,
+                                             std::wstring_view title,
+                                             std::wstring_view subtitle,
+                                             ui::xaml::UIElement const& control)
+    {
+        auto row = ui::MakeSettingRow(title, subtitle, control, fg1, fg2, divider);
+        box.Children().Append(row.root);
+        std::wstring hay{ title };
+        hay += L" ";
+        hay += subtitle;
+        for (auto& ch : hay) { ch = static_cast<wchar_t>(towlower(ch)); }
+        rows->push_back(FilterRow{ row.root, hay });
+    };
+
     auto heading = ui::Title(L"设置");
     heading.Foreground(fg1);
     heading.Margin({ 0, 0, 0, ui::theme::space_16 });
     root.Children().Append(heading);
+
+    // ---- 搜索框 ----
+    // 照 Python 版顶部的「搜索设置」。真正的输入框是原生 EDIT（ctl::TextBox 会崩），
+    // 所以这里是一个假的框：点一下弹 input_box，输入后过滤下面的设置行。
+    {
+        auto searchText = ui::Caption(L"搜索设置");
+        searchText.Foreground(fg2);
+        searchText.Margin({ 12, 0, 0, 0 });
+        searchText.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
+
+        auto searchIcon = ui::ctl::FontIcon();
+        searchIcon.Glyph(L"\uE721");   // Search
+        searchIcon.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
+        searchIcon.FontSize(14);
+        searchIcon.Foreground(fg2);
+        searchIcon.Margin({ 12, 0, 0, 0 });
+        searchIcon.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
+
+        auto searchGrid = ui::ctl::Grid();
+        ui::xaml::GridLength autoL2{ 0, ui::xaml::GridUnitType::Auto };
+        ui::xaml::GridLength starL2{ 1, ui::xaml::GridUnitType::Star };
+        ui::ctl::ColumnDefinition sc0; sc0.Width(autoL2);
+        ui::ctl::ColumnDefinition sc1; sc1.Width(starL2);
+        searchGrid.ColumnDefinitions().Append(sc0);
+        searchGrid.ColumnDefinitions().Append(sc1);
+        ui::ctl::Grid::SetColumn(searchIcon, 0);
+        searchGrid.Children().Append(searchIcon);
+        ui::ctl::Grid::SetColumn(searchText, 1);
+        searchGrid.Children().Append(searchText);
+
+        auto searchBox = ui::ctl::Border();
+        searchBox.Height(32);
+        searchBox.CornerRadius({ 4, 4, 4, 4 });
+        searchBox.Background(ui::Brush(ui::theme::rgb(0x25, 0x25, 0x25)));
+        searchBox.BorderBrush(ui::Brush(c.separator));
+        searchBox.BorderThickness({ 1, 1, 1, 1 });
+        searchBox.Child(searchGrid);
+        searchBox.Margin({ 0, 0, 0, ui::theme::space_8 });
+
+        // 点一下弹输入框，输入后过滤
+        searchBox.Tapped([rows, searchText, fg2](
+            winrt::Windows::Foundation::IInspectable const&,
+            ui::xaml::Input::TappedRoutedEventArgs const&)
+        {
+            std::wstring query = L"";
+            if (!input_box(L"搜索设置", L"留空显示全部；输入关键字过滤下面的设置项", query))
+            {
+                return;
+            }
+            std::wstring q;
+            for (auto ch : query) { q += static_cast<wchar_t>(towlower(ch)); }
+
+            for (auto& r : *rows)
+            {
+                bool show = q.empty() || r.haystack.find(q) != std::wstring::npos;
+                r.root.Visibility(show ? ui::xaml::Visibility::Visible
+                                       : ui::xaml::Visibility::Collapsed);
+            }
+            searchText.Text(q.empty() ? L"搜索设置" : query);
+            searchText.Foreground(fg2);
+        });
+
+        root.Children().Append(searchBox);
+    }
 
     // 写盘后的提示（右下角一行小字，改完立刻能看到生效）
     auto hint = ui::Caption(L"改动会立即保存到 settings.json");
@@ -174,36 +260,30 @@ inline ui::ctl::Page MakeSettingsPage()
 
         ChoiceMap lang{ { L"system", L"zh-Hans", L"zh-Hant", L"en", L"ja" },
                         { L"跟随系统", L"简体中文", L"繁體中文", L"English", L"日本語" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"界面语言", L"切换后立即生效，无需重启",
-            BindCombo(lang, cfg.language), fg1, fg2, divider).root);
+        addRow(box, L"界面语言", L"切换后立即生效，无需重启",
+                   BindCombo(lang, cfg.language));
 
         ChoiceMap theme{ { L"system", L"light", L"dark" },
                          { L"跟随系统", L"浅色", L"深色" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
-            BindCombo(theme, cfg.theme), fg1, fg2, divider).root);
+        addRow(box, L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
+               BindCombo(theme, cfg.theme));
 
         // 顺序照 Python 版：跟随系统 / Windows 11 / Windows 10
         ChoiceMap style{ { L"system", L"win11", L"win10" },
                          { L"跟随系统", L"Windows 11", L"Windows 10" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"界面风格", L"窗口圆角、材质与标题栏按钮的样式",
-            BindCombo(style, cfg.style), fg1, fg2, divider).root);
+        addRow(box, L"界面风格", L"窗口圆角、材质与标题栏按钮的样式",
+                   BindCombo(style, cfg.style));
 
         ChoiceMap backdrop{ { L"auto", L"native", L"classic" },
                             { L"自动", L"Mica", L"Acrylic", L"纯色" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"背景材质", L"本机实测不支持系统实时模糊（已自动回退到壁纸材质）",
-            BindCombo(backdrop, cfg.backdrop), fg1, fg2, divider).root);
+        addRow(box, L"背景材质", L"本机实测不支持系统实时模糊（已自动回退到壁纸材质）",
+                   BindCombo(backdrop, cfg.backdrop));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"最小化到系统托盘", L"关闭窗口时继续在后台运行，可随时用快捷键唤起",
-            BindToggle(cfg.minimize_to_tray), fg1, fg2, divider).root);
+        addRow(box, L"最小化到系统托盘", L"关闭窗口时继续在后台运行，可随时用快捷键唤起",
+                   BindToggle(cfg.minimize_to_tray));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"录制完成后打开文件夹", L"结束时自动在资源管理器中定位文件",
-            BindToggle(cfg.open_folder_when_done), fg1, fg2, divider).root);
+        addRow(box, L"录制完成后打开文件夹", L"结束时自动在资源管理器中定位文件",
+                   BindToggle(cfg.open_folder_when_done));
 
         // 开机自动启动：开关状态来自注册表，说明文字用 startup::describe()
         {
@@ -228,26 +308,22 @@ inline ui::ctl::Page MakeSettingsPage()
                     }
                 }
             });
-            box.Children().Append(ui::MakeSettingRow(
-                L"开机自动启动", startup::describe(),
-                autostartBtn, fg1, fg2, divider).root);
+            addRow(box, L"开机自动启动", startup::describe(),
+                       autostartBtn);
         }
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"界面动画", L"启动动画、窗口淡入与滑动效果",
-            BindToggle(cfg.animations), fg1, fg2, divider).root);
+        addRow(box, L"界面动画", L"启动动画、窗口淡入与滑动效果",
+                   BindToggle(cfg.animations));
 
         ChoiceMap minanim{ { L"auto", L"native", L"drawn" },
                            { L"跟随系统", L"强制原生", L"自绘（带动画）" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"最小化动画", L"系统报告可播就用原生；原生播不出来时改「自绘」",
-            BindCombo(minanim, cfg.minimize_animation), fg1, fg2, divider).root);
+        addRow(box, L"最小化动画", L"系统报告可播就用原生；原生播不出来时改「自绘」",
+                   BindCombo(minanim, cfg.minimize_animation));
 
         // 光效强度：低/中/高（照 Python 版的 REVEAL_LEVELS / REVEAL_VALUES）
         ChoiceMap reveal{ { L"weak", L"normal", L"strong" }, { L"低", L"中", L"高" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"光效强度", L"跟随鼠标的高光强度，也用于按钮悬停边框",
-            BindCombo(reveal, cfg.reveal_strength), fg1, fg2, divider).root);
+        addRow(box, L"光效强度", L"跟随鼠标的高光强度，也用于按钮悬停边框",
+                   BindCombo(reveal, cfg.reveal_strength));
 
         // 背景不透明度：Python 版是滑块（0..100），这里用「点开输入框」
         // —— ctl::Slider 的模板依赖 XamlControlsResources（见 docs/winui3-gotchas.md）
@@ -277,9 +353,8 @@ inline ui::ctl::Page MakeSettingsPage()
                 }
             }
         });
-        box.Children().Append(ui::MakeSettingRow(
-            L"背景不透明度", L"窗口背景的实心程度：越小越透，越能看清桌面内容",
-            opacityBtn, fg1, fg2, divider).root);
+        addRow(box, L"背景不透明度", L"窗口背景的实心程度：越小越透，越能看清桌面内容",
+                   opacityBtn);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
@@ -290,9 +365,8 @@ inline ui::ctl::Page MakeSettingsPage()
         auto box = ui::ctl::StackPanel();
 
         ChoiceMap chan{ { L"stable", L"preview" }, { L"稳定版", L"预览版" } };
-        box.Children().Append(ui::MakeSettingRow(
-            L"更新通道", L"稳定版只收正式发布；预览版会提前收到测试版本",
-            BindCombo(chan, cfg.update_channel), fg1, fg2, divider).root);
+        addRow(box, L"更新通道", L"稳定版只收正式发布；预览版会提前收到测试版本",
+                   BindCombo(chan, cfg.update_channel));
 
         // 镜像 / 代理是文本项，点一下在「有值 / 清空」之间切换。
         // 完整的文本编辑框以后再做（TextBox 需要 XamlControlsResources，见文档）。
@@ -356,9 +430,8 @@ inline ui::ctl::Page MakeSettingsPage()
             L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连",
             proxyBtn, fg1, fg2, divider).root);
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"检查更新", L"尚未检查",
-            ui::MakeButton(L"立即检查", true), fg1, fg2, divider).root);
+        addRow(box, L"检查更新", L"尚未检查",
+                   ui::MakeButton(L"立即检查", true));
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
@@ -380,19 +453,14 @@ inline ui::ctl::Page MakeSettingsPage()
                          { L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" },
                          cfg.crf), fg1, fg2, divider).root);
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"录制鼠标光标", L"录屏时把鼠标指针画进画面",
-            BindToggle(cfg.capture_cursor), fg1, fg2, divider).root);
+        addRow(box, L"录制鼠标光标", L"录屏时把鼠标指针画进画面",
+                   BindToggle(cfg.capture_cursor));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"开始前倒计时", L"选好区域后先倒数几秒再开始录",
-            BindIntCombo({ 0, 3, 5, 10 },
-                         { L"不倒数", L"3 秒", L"5 秒", L"10 秒" },
-                         cfg.countdown), fg1, fg2, divider).root);
+        addRow(box, L"开始前倒计时", L"选好区域后先倒数几秒再开始录",
+                   BindIntCombo({ 0, 3, 5, 10 }, { L"不倒数", L"3 秒", L"5 秒", L"10 秒" }, cfg.countdown));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"录制系统声音", L"需要系统里有可用的立体声混音设备",
-            BindToggle(cfg.system_audio), fg1, fg2, divider).root);
+        addRow(box, L"录制系统声音", L"需要系统里有可用的立体声混音设备",
+                   BindToggle(cfg.system_audio));
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
@@ -402,14 +470,11 @@ inline ui::ctl::Page MakeSettingsPage()
     {
         auto box = ui::ctl::StackPanel();
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"麦克风", L"录屏时同时录入麦克风",
-            BindToggle(cfg.mic_enabled), fg1, fg2, divider).root);
+        addRow(box, L"麦克风", L"录屏时同时录入麦克风",
+                   BindToggle(cfg.mic_enabled));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"麦克风设备", L"留空使用系统默认设备",
-            ui::MakeCombo({ L"系统默认", L"（未检测到设备）" }, 0),
-            fg1, fg2, divider).root);
+        addRow(box, L"麦克风设备", L"留空使用系统默认设备",
+                   ui::MakeCombo({ L"系统默认", L"（未检测到设备）" }, 0));
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
@@ -421,13 +486,11 @@ inline ui::ctl::Page MakeSettingsPage()
 
         auto videoCaption = ui::Caption(cfg.video_dir);
         videoCaption.Foreground(fg2);
-        box.Children().Append(ui::MakeSettingRow(
-            L"视频目录", cfg.video_dir,
-            ui::MakeButton(L"打开"), fg1, fg2, divider).root);
+        addRow(box, L"视频目录", cfg.video_dir,
+                   ui::MakeButton(L"打开"));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"图片目录", cfg.image_dir,
-            ui::MakeButton(L"打开"), fg1, fg2, divider).root);
+        addRow(box, L"图片目录", cfg.image_dir,
+                   ui::MakeButton(L"打开"));
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
@@ -519,9 +582,8 @@ inline ui::ctl::Page MakeSettingsPage()
     root.Children().Append(ui::SectionHeader(L"配置", fg1));
     {
         auto box = ui::ctl::StackPanel();
-        box.Children().Append(ui::MakeSettingRow(
-            L"配置文件", settings_path(),
-            ui::MakeButton(L"打开目录"), fg1, fg2, divider).root);
+        addRow(box, L"配置文件", settings_path(),
+                   ui::MakeButton(L"打开目录"));
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }
 
