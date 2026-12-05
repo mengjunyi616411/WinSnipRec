@@ -20,6 +20,7 @@
 
 #include "capture.h"
 #include "config.h"
+#include "control_bar.h"
 #include "preview_window.h"
 #include "startup.h"
 #include "input_box.h"
@@ -115,6 +116,65 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--bar-test") != nullptr)
+    {
+        // 只弹录制控制条，跑 12 秒，看能不能稳定绘制
+        printf("== control bar test ==\n");
+        app::ControlBar::Callbacks cb;
+        cb.on_stop = []
+        {
+            printf("  [bar] 停止被点击\n");
+            fflush(stdout);
+            app::detail::control_bar().destroy();
+        };
+        cb.on_pause = [](bool paused)
+        {
+            printf("  [bar] %s\n", paused ? "暂停" : "继续");
+            fflush(stdout);
+        };
+        cb.on_discard = []
+        {
+            printf("  [bar] 丢弃被点击\n");
+            fflush(stdout);
+            app::detail::control_bar().destroy();
+        };
+        cb.on_mic = [](bool on)
+        {
+            printf("  [bar] 麦克风 %s\n", on ? "开" : "关");
+            fflush(stdout);
+        };
+        cb.on_sound = [](bool on)
+        {
+            printf("  [bar] 系统声音 %s\n", on ? "开" : "关");
+            fflush(stdout);
+        };
+
+        app::ControlBar bar;
+        bool ok = bar.show(cap::Rect{ 200, 200, 640, 480 },
+                           /*preview=*/false,
+                           /*mic_on=*/true, /*sound_on=*/false, cb);
+        printf("  show: %s\n", ok ? "ok" : "FAILED");
+        fflush(stdout);
+
+        DWORD start = ::GetTickCount();
+        MSG msg{};
+        while (::GetTickCount() - start < 12000)
+        {
+            while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (msg.message == WM_QUIT) { goto bardone; }
+                ::TranslateMessage(&msg);
+                ::DispatchMessageW(&msg);
+            }
+            ::Sleep(50);
+        }
+    bardone:
+        bar.destroy();
+        printf("== done ==\n");
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--preview-test") != nullptr)
     {
         // 先抓一张图存盘，再弹预览窗口，跑 15 秒后退出

@@ -16,6 +16,7 @@
 
 #include "capture.h"
 #include "countdown.h"
+#include "control_bar.h"
 #include "config.h"
 #include "json_lite.h"
 #include "pipe_client.h"
@@ -24,6 +25,17 @@
 
 namespace app
 {
+
+namespace detail
+{
+// 录制控制条要跨函数调用存活，所以放在静态对象里
+inline ControlBar& control_bar()
+{
+    static ControlBar bar;
+    return bar;
+}
+}  // namespace detail
+
 
 // 动作结果，给调用方决定怎么显示
 struct ActionResult
@@ -87,6 +99,10 @@ inline ActionResult capture_once()
 }
 
 // 开始录屏：框选 -> 管道 start
+// 前置声明：定义在本文件后面，控制条回调要提前引用
+inline ActionResult toggle_pause();
+inline ActionResult stop_recording();
+
 inline ActionResult start_recording()
 {
     ActionResult r;
@@ -104,10 +120,58 @@ inline ActionResult start_recording()
 
     auto& cfg = settings();
 
-    // 框选完先倒数（Python 版 CountdownOverlay 的行为），再发 start
+    // 框选完先倒数（Python 版 CountdownOverlay 的行为），再弹控制条、发 start
     if (cfg.countdown > 0)
     {
         run_countdown(region, cfg.countdown);
+    }
+
+    // 录制控制条（照 Python 版 RecordControlBar）
+    {
+        ControlBar::Callbacks cb;
+        cb.on_stop = []
+        {
+            stop_recording();
+            detail::control_bar().destroy();
+        };
+        cb.on_pause = [](bool paused)
+        {
+            // toggle_pause() 是切换语义，控制条自己维护暂停状态，
+            // 两边初始都是「未暂停」，所以每次切换两边同步。
+            auto r = toggle_pause();
+            printf("[bar] %s -> %s\n", paused ? "pause" : "resume",
+                   r.ok ? "ok" : "FAILED");
+            fflush(stdout);
+        };
+        cb.on_discard = []
+        {
+            jsonlite::Object req = ipc::make_request("discard");
+            auto c = ipc::Client{};
+            if (c.connect())
+            {
+                c.call(req, 2000);
+            }
+            detail::control_bar().destroy();
+            printf("[bar] 已丢弃这段录制\n");
+            fflush(stdout);
+        };
+        cb.on_mic = [](bool on)
+        {
+            settings().mic_enabled = on;
+            settings().save();
+            printf("[bar] 麦克风 %s\n", on ? "开" : "关");
+            fflush(stdout);
+        };
+        cb.on_sound = [](bool on)
+        {
+            settings().system_audio = on;
+            settings().save();
+            printf("[bar] 系统声音 %s\n", on ? "开" : "关");
+            fflush(stdout);
+        };
+        detail::control_bar().show(
+            region, /*preview=*/false,
+            settings().mic_enabled, settings().system_audio, cb);
     }
 
     jsonlite::Object req = ipc::make_request("start");
