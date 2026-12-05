@@ -550,14 +550,19 @@ inline void CreateMainWindowImpl()
         {
             auto rv = std::make_shared<RevealOverlay>(reveal);
 
-            // 参照系用触发事件的那个元素（root / content / 标题栏 / 命令栏），
-            // 它们的原点都对齐窗口左上角，尺寸用窗口常量的 620×287
-            auto on_move2 = [rv](winrt::Windows::Foundation::IInspectable const& sender,
-                                 ui::xaml::Input::PointerRoutedEventArgs const& e)
+            // 参照系必须统一。之前用 sender 当参照，结果：
+            //   content 的原点是 (0,100)（它在第 3 行），标题栏是 (0,0)，
+            //   命令栏是 (0,44) —— 而光效宿主是 (0,0)。
+            //   鼠标在内容区时 y 偏上 100px，看起来就是"跟不上鼠标"。
+            //
+            // 现在固定用 root 做参照（它跨 3 行，原点就是窗口左上角），
+            // 并且用 AddHandler(..., handledEventsToo=true) 保证子元素先处理
+            // 并标记 handled 之后，root 这边仍然能收到。
+            auto root_el = root;
+            auto on_move2 = [rv, root_el](winrt::Windows::Foundation::IInspectable const&,
+                                          ui::xaml::Input::PointerRoutedEventArgs const& e)
             {
-                auto el = sender.try_as<ui::xaml::UIElement>();
-                if (!el) { return; }
-                auto pos = e.GetCurrentPoint(el).Position();
+                auto pos = e.GetCurrentPoint(root_el).Position();
                 rv->move_to(pos.X, pos.Y, 620.0, 287.0, 1.0);
             };
             auto on_leave = [rv](winrt::Windows::Foundation::IInspectable const&,
@@ -566,14 +571,17 @@ inline void CreateMainWindowImpl()
                 rv->hide();
             };
 
-            root.PointerMoved(on_move2);
-            root.PointerExited(on_leave);
-            content.PointerMoved(on_move2);
-            content.PointerExited(on_leave);
-            tb.root.PointerMoved(on_move2);
-            tb.root.PointerExited(on_leave);
-            cmd.root.PointerMoved(on_move2);
-            cmd.root.PointerExited(on_leave);
+            auto moved_event = ui::xaml::UIElement::PointerMovedEvent();
+            auto exited_event = ui::xaml::UIElement::PointerExitedEvent();
+            // AddHandler 第二参数是 IInspectable，委托要装箱
+            root.AddHandler(moved_event,
+                            winrt::box_value(
+                                ui::xaml::Input::PointerEventHandler(on_move2)),
+                            true);
+            root.AddHandler(exited_event,
+                            winrt::box_value(
+                                ui::xaml::Input::PointerEventHandler(on_leave)),
+                            true);
 
             wprintf(L"[shell] reveal overlay: on (strength=%ls)\n",
                     settings().reveal_strength.c_str());
