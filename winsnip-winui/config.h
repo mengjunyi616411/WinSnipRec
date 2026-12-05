@@ -284,7 +284,39 @@ struct Settings
             DWORD err = ::GetLastError();
             printf("[config] CreateFileW failed err=%lu for ", err);
             wprintf(L"%ls\n", path.c_str());
-            fflush(stdout);
+            // 诊断：逐项排查是权限、占用还是属性问题
+            {
+                DWORD attr = ::GetFileAttributesW(path.c_str());
+                if (attr == INVALID_FILE_ATTRIBUTES)
+                {
+                    printf("[config]   attrs: 文件不存在\n");
+                }
+                else
+                {
+                    printf("[config]   attrs: 0x%08lX 只读=%d 隐藏=%d 系统=%d 目录=%d\n",
+                           attr,
+                           (attr & FILE_ATTRIBUTE_READONLY) ? 1 : 0,
+                           (attr & FILE_ATTRIBUTE_HIDDEN) ? 1 : 0,
+                           (attr & FILE_ATTRIBUTE_SYSTEM) ? 1 : 0,
+                           (attr & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0);
+                }
+                HANDLE h1 = ::CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                printf("[config]   OPEN_EXISTING + share_read: %s\n",
+                       h1 == INVALID_HANDLE_VALUE ? "FAILED" : "ok");
+                if (h1 != INVALID_HANDLE_VALUE) { ::CloseHandle(h1); }
+                auto probe = path + L".probe";
+                HANDLE h3 = ::CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr,
+                                          CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                printf("[config]   同目录建临时文件: %s\n",
+                       h3 == INVALID_HANDLE_VALUE ? "FAILED" : "ok");
+                if (h3 != INVALID_HANDLE_VALUE)
+                {
+                    ::CloseHandle(h3);
+                    ::DeleteFileW(probe.c_str());
+                }
+                fflush(stdout);
+            }
             save_error() = err;
             return;
         }
