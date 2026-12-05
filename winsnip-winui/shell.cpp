@@ -24,6 +24,8 @@
 #include "i18n.h"
 #include "easter_egg.h"
 #include "onboarding.h"
+#include "ghost_minimize.h"
+#include "popup_menu.h"
 #include "toast.h"
 #include "update.h"
 #include "preview_window.h"

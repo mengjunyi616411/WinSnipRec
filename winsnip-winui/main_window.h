@@ -29,6 +29,7 @@
 #include "command_bar.h"
 #include "config.h"
 #include "fluent_menu.h"
+#include "ghost_minimize.h"
 #include "hotkey_hint.h"
 #include "i18n.h"
 #include "hotkeys.h"
@@ -211,6 +212,11 @@ inline void CreateMainWindowImpl()
             {
                 if (settings().minimize_to_tray)
                 {
+                    // 先播幽灵最小化动画，再隐藏到托盘
+                    if (settings().minimize_animation != L"native")
+                    {
+                        minimize_with_ghost(hwnd_of(w));
+                    }
                     if (auto aw = w.AppWindow()) { aw.Hide(); }
                 }
                 else if (auto aw = w.AppWindow())
@@ -249,6 +255,11 @@ inline void CreateMainWindowImpl()
             {
                 if (settings().minimize_to_tray)
                 {
+                    // 先播幽灵最小化动画，再隐藏到托盘
+                    if (settings().minimize_animation != L"native")
+                    {
+                        minimize_with_ghost(hwnd_of(w));
+                    }
                     if (auto aw = w.AppWindow()) { aw.Hide(); }
                 }
                 else

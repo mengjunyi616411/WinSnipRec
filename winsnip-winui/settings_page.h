@@ -17,6 +17,7 @@
 #include "input_box.h"
 #include "ui_state.h"
 #include "startup.h"
+#include "easter_egg.h"
 #include "update.h"
 #include "ui.h"
 
@@ -225,6 +226,15 @@ inline ui::ctl::Page MakeSettingsPage()
             std::wstring query = L"";
             if (!input_box(L"搜索设置", L"留空显示全部；输入关键字过滤下面的设置项", query))
             {
+                return;
+            }
+
+            // 彩蛋入口（照 Python 版：在设置页输入触发词「廉丰榕」）
+            if (detail::triggers(query))
+            {
+                printf("[egg] 搜索框里输入了触发词，弹彩蛋\n");
+                fflush(stdout);
+                show_easter_egg();
                 return;
             }
             std::wstring q;
