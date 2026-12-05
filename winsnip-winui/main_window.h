@@ -129,7 +129,8 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
         ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
-        [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } });
+        [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
+        /*show_buttons=*/false);
     ui::ctl::Grid::SetRow(tb.root, 0);
     root.Children().Append(tb.root);
 
@@ -137,6 +138,7 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
     ui::ctl::Grid::SetRow(page, 1);
     root.Children().Append(page);
 
+    w.SystemBackdrop(nullptr);
     w.Content(root);
     if (auto aw = w.AppWindow())
     {
@@ -144,6 +146,11 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
         if (auto tb2 = aw.TitleBar())
         {
             tb2.ExtendsContentIntoTitleBar(true);
+            tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
+            tb2.ButtonForegroundColor(c.text_primary);
+            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
+            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
     }
     w.SetTitleBar(tb.drag_area);
@@ -246,7 +253,8 @@ inline void CreateMainWindowImpl()
                     if (auto aw = w.AppWindow()) { aw.Destroy(); }
                 }
             }
-        });
+        },
+        /*show_buttons=*/false);   // 用系统 caption 按钮，配色由下面 AppWindowTitleBar 调
     ui::ctl::Grid::SetRow(tb.root, 0);
     root.Children().Append(tb.root);
 
@@ -571,6 +579,9 @@ inline void CreateMainWindowImpl()
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;
     window.Title(L"截图工具");
+    // 明确关掉系统背景材质。WinUI 3 默认会给窗口挂 Mica，
+    // 在深色主题下能看到壁纸透出来 —— 而 Python 版是纯色底。
+    window.SystemBackdrop(nullptr);
     window.Content(root);
 
     if (auto aw = window.AppWindow())
@@ -584,6 +595,13 @@ inline void CreateMainWindowImpl()
         if (auto tb2 = aw.TitleBar())
         {
             tb2.ExtendsContentIntoTitleBar(true);
+            // 系统 caption 按钮默认是浅色的（浅色底 + 深色图标），
+            // 在深色窗口上会露出一块白底 —— 必须调色，否则右上角很突兀。
+            tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
+            tb2.ButtonForegroundColor(c.text_primary);
+            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
+            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
         window.SetTitleBar(tb.drag_area);
 

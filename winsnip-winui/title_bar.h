@@ -88,7 +88,8 @@ inline TitleBarResult MakeTitleBar(std::wstring_view title,
                                    winrt::Windows::UI::Color close_hover_bg,
                                    std::function<void()> on_min,
                                    std::function<void()> on_max,
-                                   std::function<void()> on_close)
+                                   std::function<void()> on_close,
+                                   bool show_buttons = true)
 {
     TitleBarResult out;
 
@@ -137,12 +138,19 @@ inline TitleBarResult MakeTitleBar(std::wstring_view title,
     right.VerticalAlignment(ui::xaml::VerticalAlignment::Top);
     right.HorizontalAlignment(ui::xaml::HorizontalAlignment::Right);
 
-    right.Children().Append(detail::CaptionButton::Make(
-        detail::CaptionButton::Kind::Minimize, fg, hover_bg, close_hover_bg, on_min));
-    right.Children().Append(detail::CaptionButton::Make(
-        detail::CaptionButton::Kind::Maximize, fg, hover_bg, close_hover_bg, on_max));
-    right.Children().Append(detail::CaptionButton::Make(
-        detail::CaptionButton::Kind::Close, fg, hover_bg, close_hover_bg, on_close));
+    // show_buttons=false 时不画自绘按钮 —— 给「用系统 caption 按钮 + 调色」的窗口用。
+    // WinUI 3 里 ExtendsContentIntoTitleBar(true) 只让内容延伸，系统按钮仍然在，
+    // 再画一套自绘的会和它们重叠（实测：右上角白底系统按钮盖住自绘按钮）。
+    if (show_buttons)
+    {
+        right.Children().Append(detail::CaptionButton::Make(
+            detail::CaptionButton::Kind::Minimize, fg, hover_bg, close_hover_bg, on_min));
+        right.Children().Append(detail::CaptionButton::Make(
+            detail::CaptionButton::Kind::Maximize, fg, hover_bg, close_hover_bg, on_max));
+        right.Children().Append(detail::CaptionButton::Make(
+            detail::CaptionButton::Kind::Close, fg, hover_bg, close_hover_bg, on_close));
+        right.Width(46 * 3.0);
+    }
 
     ui::ctl::Grid::SetColumn(right, 1);
     bar.Children().Append(right);
