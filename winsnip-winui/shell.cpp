@@ -22,7 +22,9 @@
 #include "config.h"
 #include "control_bar.h"
 #include "i18n.h"
+#include "easter_egg.h"
 #include "onboarding.h"
+#include "toast.h"
 #include "update.h"
 #include "preview_window.h"
 #include "startup.h"
@@ -113,6 +115,25 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
         catch (winrt::hresult_error const& ex)
         {
             printf("[shell] 引导失败 0x%08X\n", static_cast<unsigned>(ex.code()));
+        }
+        fflush(stdout);
+    }
+
+    if (wcsstr(::GetCommandLineW(), L"--toast-test") != nullptr)
+    {
+        app::show_toast(L"已复制到剪贴板", L"C:\\Users\\test\\截图.png", L"\uE8C8");
+        app::show_toast(L"截图失败", L"无法读取屏幕内容", L"\uE783");
+        printf("[shell] 弹了两个 Toast\n");
+        fflush(stdout);
+    }
+    if (wcsstr(::GetCommandLineW(), L"--egg-test") != nullptr)
+    {
+        printf("[shell] 弹彩蛋\n");
+        fflush(stdout);
+        try { app::show_easter_egg(); }
+        catch (winrt::hresult_error const& ex)
+        {
+            printf("[shell] 彩蛋失败 0x%08X\n", static_cast<unsigned>(ex.code()));
         }
         fflush(stdout);
     }

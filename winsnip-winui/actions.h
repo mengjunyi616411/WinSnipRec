@@ -17,6 +17,7 @@
 #include "capture.h"
 #include "countdown.h"
 #include "control_bar.h"
+#include "toast.h"
 #include "config.h"
 #include "json_lite.h"
 #include "pipe_client.h"
@@ -81,11 +82,18 @@ inline ActionResult capture_once()
     if (!saved)
     {
         r.message = L"保存失败";
+        show_toast(L"保存失败", L"PNG 编码失败", L"\uE783");
         return r;
     }
     r.ok = true;
     r.file = path;
     r.message = (copied ? L"已复制到剪贴板，并保存：" : L"已保存：") + path;
+
+    // Toast 提示（照 Python 版：复制成功时说一句）
+    if (copied)
+    {
+        show_toast(L"已复制到剪贴板", path, L"\uE8C8");   // Copy
+    }
 
     // 截图后弹预览窗口（照 Python 版 _capture_screenshot 的流程）
     show_preview_window(path);
