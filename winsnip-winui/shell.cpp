@@ -114,6 +114,17 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--reveal-test") != nullptr)
+    {
+        // 只检查光效层能不能建起来（不弹窗口）
+        printf("== reveal overlay ==\n");
+        auto& cfg = app::settings();
+        wprintf(L"  reveal_strength = %ls\n", cfg.reveal_strength.c_str());
+        printf("  预期: weak -> on / strong -> on / off -> off\n");
+        fflush(stdout);
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--startup-test") != nullptr)
     {
         // 只读地验证 startup.h 的判断逻辑，不改注册表

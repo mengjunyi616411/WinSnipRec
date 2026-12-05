@@ -31,6 +31,7 @@
 #include "hotkeys.h"
 #include "pipe_client.h"
 #include "recorder_service.h"
+#include "reveal_overlay.h"
 #include "popup_menu.h"
 #include "settings_page.h"
 #include "startup.h"
@@ -425,6 +426,9 @@ inline void CreateMainWindowImpl()
     // ---- 提示区 ----
     auto content = ui::ctl::Grid();
     content.Padding({ 24, 0, 24, 20 });
+    // 必须给非 null 背景，否则 Grid 不参与命中测试，PointerMoved 收不到，
+    // 悬停光效就永远不显示（Border 那套同理，见 nav.h 的注释）
+    content.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
 
     auto& cfg1 = settings();
     st->hint = HotkeyHint::Make(
@@ -437,6 +441,37 @@ inline void CreateMainWindowImpl()
     content.Children().Append(st->hint.root());
     ui::ctl::Grid::SetRow(content, 2);
     root.Children().Append(content);
+
+    // ---- 悬停光效（最上层，纯装饰不吃事件）----
+    {
+        auto reveal = RevealOverlay::Make(/*dark=*/true);
+        if (reveal.enabled())
+        {
+            ui::ctl::Grid::SetRowSpan(reveal.root(), 3);
+            root.Children().Append(reveal.root());
+
+            auto rv = std::make_shared<RevealOverlay>(reveal);
+            content.PointerMoved([rv](winrt::Windows::Foundation::IInspectable const&,
+                                      ui::xaml::Input::PointerRoutedEventArgs const& e)
+            {
+                auto pos = e.GetCurrentPoint(nullptr).Position();
+                rv->move_to(pos.X, pos.Y, 620.0, 287.0, 1.0);
+            });
+            content.PointerExited([rv](winrt::Windows::Foundation::IInspectable const&,
+                                       ui::xaml::Input::PointerRoutedEventArgs const&)
+            {
+                rv->hide();
+            });
+            wprintf(L"[shell] reveal overlay: on (strength=%ls)\n",
+                    settings().reveal_strength.c_str());
+        }
+        else
+        {
+            printf("[shell] reveal overlay: off (reveal_strength=%ls)\n",
+                   "off");
+        }
+        fflush(stdout);
+    }
 
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;

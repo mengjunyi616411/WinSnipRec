@@ -31,6 +31,7 @@ inline std::vector<std::string> const& setting_keys()
         "minimize_to_tray",
         "open_folder_when_done",
         "backdrop",
+        "reveal_strength",
         "backdrop_opacity",
         "update_channel",
         "update_mirror",
@@ -121,6 +122,8 @@ struct Settings
     bool minimize_to_tray = false;
     bool open_folder_when_done = false;
     std::wstring backdrop = L"auto";           // auto | native | classic
+    // 悬停光效强度（和 Python 版同名字段同语义）
+    std::wstring reveal_strength = L"weak";    // off | weak | strong
     int backdrop_opacity = 72;
 
     // 更新
@@ -221,6 +224,7 @@ struct Settings
         o["minimize_to_tray"] = jsonlite::Value::make_bool(minimize_to_tray);
         o["open_folder_when_done"] = jsonlite::Value::make_bool(open_folder_when_done);
         o["backdrop"] = jsonlite::Value::make_str(jsonlite::narrow(backdrop));
+        o["reveal_strength"] = jsonlite::Value::make_str(jsonlite::narrow(reveal_strength));
         o["backdrop_opacity"] = jsonlite::Value::make_num(backdrop_opacity);
 
         o["update_channel"] = jsonlite::Value::make_str(jsonlite::narrow(update_channel));
@@ -317,6 +321,7 @@ private:
         boolean("minimize_to_tray", minimize_to_tray);
         boolean("open_folder_when_done", open_folder_when_done);
         str("backdrop", backdrop);
+        str("reveal_strength", reveal_strength);
         integer("backdrop_opacity", backdrop_opacity);
 
         str("update_channel", update_channel);
