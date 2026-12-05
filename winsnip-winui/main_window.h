@@ -531,17 +531,32 @@ inline void CreateMainWindowImpl()
             root.Children().Append(reveal.root());
 
             auto rv = std::make_shared<RevealOverlay>(reveal);
-            content.PointerMoved([rv](winrt::Windows::Foundation::IInspectable const&,
-                                      ui::xaml::Input::PointerRoutedEventArgs const& e)
+            auto rv_root = reveal.root();
+
+            // 关键：GetCurrentPoint 的参照系必须是光效层自己。
+            // 传 nullptr 拿到的是**屏幕坐标**，光心会跑到窗口外，
+            // 看起来就是"整片亮"或者"根本没光"。
+            auto on_move = [rv, rv_root](winrt::Windows::Foundation::IInspectable const&,
+                                         ui::xaml::Input::PointerRoutedEventArgs const& e)
             {
-                auto pos = e.GetCurrentPoint(nullptr).Position();
+                auto pos = e.GetCurrentPoint(rv_root).Position();
                 rv->move_to(pos.X, pos.Y, 620.0, 287.0, 1.0);
-            });
-            content.PointerExited([rv](winrt::Windows::Foundation::IInspectable const&,
-                                       ui::xaml::Input::PointerRoutedEventArgs const&)
+            };
+            auto on_leave = [rv](winrt::Windows::Foundation::IInspectable const&,
+                                 ui::xaml::Input::PointerRoutedEventArgs const&)
             {
                 rv->hide();
-            });
+            };
+
+            // 挂在所有区域上：标题栏 / 命令栏 / 内容区都要能点亮
+            root.PointerMoved(on_move);
+            root.PointerExited(on_leave);
+            content.PointerMoved(on_move);
+            content.PointerExited(on_leave);
+            tb.root.PointerMoved(on_move);
+            tb.root.PointerExited(on_leave);
+            cmd.root.PointerMoved(on_move);
+            cmd.root.PointerExited(on_leave);
             wprintf(L"[shell] reveal overlay: on (strength=%ls)\n",
                     settings().reveal_strength.c_str());
         }
