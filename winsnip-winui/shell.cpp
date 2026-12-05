@@ -21,6 +21,7 @@
 #include "capture.h"
 #include "config.h"
 #include "control_bar.h"
+#include "i18n.h"
 #include "update.h"
 #include "preview_window.h"
 #include "startup.h"
@@ -92,7 +93,12 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
         // 关键：窗口必须由 App 成员持有。只放全局 inline 变量时，
         // 15 秒左右 GC 会连窗口一起回收（现象：窗口自己消失，退出码为空）。
         m_window = app::LastWindow();
-        printf("[shell] window created, held by App\n");
+        // 读完设置后立刻把语言灌给 i18n（之后所有 t() 都用这个）
+    app::i18n::set_language(app::settings().language);
+    wprintf(L"[shell] i18n: requested=%ls -> active=%ls\n",
+            app::settings().language.c_str(), app::i18n::language().c_str());
+
+    printf("[shell] window created, held by App\n");
         fflush(stdout);
     }
     catch (winrt::hresult_error const& e)
@@ -199,6 +205,44 @@ int main()
     bardone:
         bar.destroy();
         printf("== done ==\n");
+        fflush(stdout);
+        return 0;
+    }
+
+    if (wcsstr(::GetCommandLineW(), L"--i18n-test") != nullptr)
+    {
+        printf("== i18n test ==\n");
+        size_t n = 0;
+        auto const* langs = app::i18n::languages(n);
+        printf("  languages: %zu\n", n);
+        printf("  system    = ");
+        wprintf(L"%ls\n", app::i18n::system_language().c_str());
+        printf("  词典条数   = %zu\n", app::i18n::table().size());
+        printf("\n");
+
+        // 几条典型字符串在四种语言下的样子
+        wchar_t const* samples[] = {
+            L"新建", L"截图", L"录屏", L"设置", L"停止", L"暂停",
+            L"界面语言", L"主题", L"检查更新", L"截图工具",
+        };
+        wchar_t const* codes[] = { L"zh-Hans", L"zh-Hant", L"en", L"ja" };
+        printf("  %-16s %-14s %-14s %-16s %-14s\n",
+               "source", "zh-Hans", "zh-Hant", "en", "ja");
+        for (auto s : samples)
+        {
+            printf("  ");
+            wprintf(L"%-14ls ", s);
+            for (auto c : codes)
+            {
+                auto v = app::i18n::translate(s, c);
+                wprintf(L"%-14ls ", v.c_str());
+            }
+            printf("\n");
+        }
+
+        // 未翻译的串应该原样返回
+        printf("\n  未翻译测试: ");
+        wprintf(L"%ls\n", app::i18n::translate(L"这个词表里没有", L"en").c_str());
         fflush(stdout);
         return 0;
     }

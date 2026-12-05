@@ -30,6 +30,7 @@
 #include "config.h"
 #include "fluent_menu.h"
 #include "hotkey_hint.h"
+#include "i18n.h"
 #include "hotkeys.h"
 #include "pipe_client.h"
 #include "recorder_service.h"
@@ -202,7 +203,7 @@ inline void CreateMainWindowImpl()
     // ---- 标题栏 ----
     auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);   // Windows 的关闭按钮红
     auto tb = MakeTitleBar(
-        L"截图工具", L"\uE722", c.text_primary,
+        app::i18n::t(L"截图工具").c_str(), L"\uE722", c.text_primary,
         ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
         [st] {
             // 最小化：托盘最小化开着就隐藏，否则正常最小化
@@ -336,10 +337,10 @@ inline void CreateMainWindowImpl()
         std::vector<MenuEntry> items;
         for (auto const& [key, label, glyph] :
              std::vector<std::tuple<std::wstring, std::wstring, std::wstring>>{
-                 { L"rectangle", L"矩形",     L"\uE7C4" },
-                 { L"window",    L"窗口",     L"\uE737" },
-                 { L"fullscreen", L"全屏",    L"\uE740" },
-                 { L"freeform",  L"自由形状", L"\uE7C5" } })
+                 { L"rectangle", app::i18n::t(L"矩形"),     L"\uE7C4" },
+                 { L"window",    app::i18n::t(L"窗口"),     L"\uE737" },
+                 { L"fullscreen", app::i18n::t(L"全屏"),    L"\uE740" },
+                 { L"freeform",  app::i18n::t(L"自由形状"), L"\uE7C5" } })
         {
             MenuEntry e;
             e.label = label;
@@ -371,7 +372,7 @@ inline void CreateMainWindowImpl()
         std::vector<MenuEntry> items;
 
         MenuEntry mic;
-        mic.label = L"麦克风";
+        mic.label = app::i18n::t(L"麦克风");
         mic.glyph = L"\uE720";
         mic.checked = cfg.mic_enabled;
         mic.on_activate = [] {
@@ -382,7 +383,7 @@ inline void CreateMainWindowImpl()
         items.push_back(mic);
 
         MenuEntry loop;
-        loop.label = L"系统声音";
+        loop.label = app::i18n::t(L"系统声音");
         loop.glyph = L"\uE767";
         loop.checked = cfg.system_audio;
         loop.on_activate = [] {
@@ -397,7 +398,7 @@ inline void CreateMainWindowImpl()
         items.push_back(sep);
 
         MenuEntry none;
-        none.label = L"都不录";
+        none.label = app::i18n::t(L"都不录");
         none.checked = (!cfg.mic_enabled && !cfg.system_audio);
         none.radio = true;
         none.on_activate = [] {
@@ -416,13 +417,13 @@ inline void CreateMainWindowImpl()
         std::vector<MenuEntry> items;
 
         MenuEntry settings_e;
-        settings_e.label = L"设置…";
+        settings_e.label = app::i18n::t(L"设置…");
         settings_e.glyph = L"\uE713";
         settings_e.on_activate = [st] { open_settings_window(st->window); };
         items.push_back(settings_e);
 
         MenuEntry folder;
-        folder.label = L"打开保存文件夹";
+        folder.label = app::i18n::t(L"打开保存文件夹");
         folder.glyph = L"\uE838";
         folder.on_activate = [] {
             ::ShellExecuteW(nullptr, L"open", settings().image_dir.c_str(),
@@ -431,7 +432,7 @@ inline void CreateMainWindowImpl()
         items.push_back(folder);
 
         MenuEntry autostart;
-        autostart.label = L"开机自动启动";
+        autostart.label = app::i18n::t(L"开机自动启动");
         autostart.glyph = L"\uE7E8";
         autostart.checked = startup::is_enabled();
         autostart.on_activate = [st] {
@@ -449,7 +450,7 @@ inline void CreateMainWindowImpl()
         items.push_back(autostart);
 
         MenuEntry service;
-        service.label = L"启动录制服务";
+        service.label = app::i18n::t(L"启动录制服务");
         service.glyph = L"\uE768";
         service.on_activate = [st] {
             auto hwnd = hwnd_of(st->window);
@@ -485,7 +486,7 @@ inline void CreateMainWindowImpl()
         items.push_back(sep);
 
         MenuEntry about;
-        about.label = L"关于";
+        about.label = app::i18n::t(L"关于");
         about.glyph = L"\uE946";
         about.on_activate = [st] {
             auto hwnd = hwnd_of(st->window);
@@ -498,7 +499,7 @@ inline void CreateMainWindowImpl()
         items.push_back(about);
 
         MenuEntry quit;
-        quit.label = L"退出";
+        quit.label = app::i18n::t(L"退出");
         quit.glyph = L"\uE7E8";
         quit.on_activate = [st] {
             if (auto aw = st->window.AppWindow()) { aw.Destroy(); }
@@ -531,9 +532,10 @@ inline void CreateMainWindowImpl()
     auto& cfg1 = settings();
     st->hint = HotkeyHint::Make(
         (st->mode == L"video"
-             ? L"按下 {win} " + cfg1.hotkey_record + L" 开始录屏"
-             : L"按下 {win} " + cfg1.hotkey_snip + L" 开始截图"),
-        L"也可以点「新建」后框选区域",
+             ? app::i18n::t(L"按下 {win} ") + cfg1.hotkey_record + app::i18n::t(L" 开始录屏")
+             : app::i18n::t(L"按下 {win} ") + cfg1.hotkey_snip
+      + app::i18n::t(L" 开始截图")),
+        app::i18n::t(L"也可以点「新建」后框选区域").c_str(),
         c.text_primary, c.text_secondary, c.accent, cfg1.animations);
 
     content.Children().Append(st->hint.root());
@@ -615,7 +617,7 @@ inline void CreateMainWindowImpl()
 
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;
-    window.Title(L"截图工具");
+    window.Title(winrt::hstring(app::i18n::t(L"截图工具")));
     // 关掉系统背景材质。SystemBackdrop(nullptr) 实测没生效（壁纸照样透），
     // 改用 DWM：DWMWA_SYSTEMBACKDROP_TYPE(38) = DWMSBT_NONE(1)。
     window.SystemBackdrop(nullptr);

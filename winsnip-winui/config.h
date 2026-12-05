@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <string>
 
+#include "i18n.h"
 #include "json_lite.h"
 
 namespace app
