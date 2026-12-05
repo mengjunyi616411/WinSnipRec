@@ -16,6 +16,7 @@
 #include "config.h"
 #include "input_box.h"
 #include "ui_state.h"
+#include "startup.h"
 #include "ui.h"
 
 namespace app
@@ -183,7 +184,9 @@ inline ui::ctl::Page MakeSettingsPage()
             L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
             BindCombo(theme, cfg.theme), fg1, fg2, divider).root);
 
-        ChoiceMap style{ { L"win11", L"win10" }, { L"Windows 11", L"Windows 10" } };
+        // 顺序照 Python 版：跟随系统 / Windows 11 / Windows 10
+        ChoiceMap style{ { L"system", L"win11", L"win10" },
+                         { L"跟随系统", L"Windows 11", L"Windows 10" } };
         box.Children().Append(ui::MakeSettingRow(
             L"界面风格", L"窗口圆角、材质与标题栏按钮的样式",
             BindCombo(style, cfg.style), fg1, fg2, divider).root);
@@ -202,6 +205,34 @@ inline ui::ctl::Page MakeSettingsPage()
             L"录制完成后打开文件夹", L"结束时自动在资源管理器中定位文件",
             BindToggle(cfg.open_folder_when_done), fg1, fg2, divider).root);
 
+        // 开机自动启动：开关状态来自注册表，说明文字用 startup::describe()
+        {
+            auto autostartBtn = ui::MakeButton(
+                startup::is_enabled() ? L"已开启" : L"已关闭");
+            autostartBtn.Tapped([autostartBtn](
+                winrt::Windows::Foundation::IInspectable const&,
+                ui::xaml::Input::TappedRoutedEventArgs const&)
+            {
+                auto [ok, msg] = startup::toggle();
+                printf("[settings] 开机自启 %s：", ok ? "ok" : "FAILED");
+                wprintf(L"%ls\n", msg.c_str());
+                fflush(stdout);
+                if (auto border = autostartBtn)
+                {
+                    if (auto child = border.Child())
+                    {
+                        if (auto tb = child.try_as<ui::ctl::TextBlock>())
+                        {
+                            tb.Text(startup::is_enabled() ? L"已开启" : L"已关闭");
+                        }
+                    }
+                }
+            });
+            box.Children().Append(ui::MakeSettingRow(
+                L"开机自动启动", startup::describe(),
+                autostartBtn, fg1, fg2, divider).root);
+        }
+
         box.Children().Append(ui::MakeSettingRow(
             L"界面动画", L"启动动画、窗口淡入与滑动效果",
             BindToggle(cfg.animations), fg1, fg2, divider).root);
@@ -211,6 +242,44 @@ inline ui::ctl::Page MakeSettingsPage()
         box.Children().Append(ui::MakeSettingRow(
             L"最小化动画", L"系统报告可播就用原生；原生播不出来时改「自绘」",
             BindCombo(minanim, cfg.minimize_animation), fg1, fg2, divider).root);
+
+        // 光效强度：低/中/高（照 Python 版的 REVEAL_LEVELS / REVEAL_VALUES）
+        ChoiceMap reveal{ { L"weak", L"normal", L"strong" }, { L"低", L"中", L"高" } };
+        box.Children().Append(ui::MakeSettingRow(
+            L"光效强度", L"跟随鼠标的高光强度，也用于按钮悬停边框",
+            BindCombo(reveal, cfg.reveal_strength), fg1, fg2, divider).root);
+
+        // 背景不透明度：Python 版是滑块（0..100），这里用「点开输入框」
+        // —— ctl::Slider 的模板依赖 XamlControlsResources（见 docs/winui3-gotchas.md）
+        auto opacityBtn = ui::MakeButton(std::to_wstring(cfg.backdrop_opacity));
+        opacityBtn.Tapped([opacityBtn](
+            winrt::Windows::Foundation::IInspectable const&,
+            ui::xaml::Input::TappedRoutedEventArgs const&)
+        {
+            std::wstring value = std::to_wstring(settings().backdrop_opacity);
+            if (!input_box(L"背景不透明度", L"0 = 几乎全透，100 = 接近实心", value))
+            {
+                return;
+            }
+            int v = _wtoi(value.c_str());
+            if (v < 0) { v = 0; }
+            if (v > 100) { v = 100; }
+            settings().backdrop_opacity = v;
+            settings().save();
+            if (auto border = opacityBtn)
+            {
+                if (auto child = border.Child())
+                {
+                    if (auto tb = child.try_as<ui::ctl::TextBlock>())
+                    {
+                        tb.Text(std::to_wstring(v));
+                    }
+                }
+            }
+        });
+        box.Children().Append(ui::MakeSettingRow(
+            L"背景不透明度", L"窗口背景的实心程度：越小越透，越能看清桌面内容",
+            opacityBtn, fg1, fg2, divider).root);
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }

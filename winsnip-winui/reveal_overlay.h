@@ -50,11 +50,13 @@ public:
         auto st = std::make_shared<State>();
 
         // 强度系数（照 Python 版 settings 里的 reveal_strength）
+        // 系数照 Python 版 theme.reveal_strength:
+        //   weak 0.55 / normal 1.0 / strong 1.65
         auto strength_of = [](std::wstring const& s) -> double
         {
-            if (s == L"off") { return 0.0; }
-            if (s == L"strong") { return 1.6; }
-            return 1.0;   // weak / 缺省
+            if (s == L"normal") { return 1.0; }
+            if (s == L"strong") { return 1.65; }
+            return 0.55;   // weak / 缺省
         };
         double strength = strength_of(settings().reveal_strength);
         st->peak = (dark ? 0.15 : 0.50) * strength;

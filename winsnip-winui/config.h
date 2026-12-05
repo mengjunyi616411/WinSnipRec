@@ -123,7 +123,7 @@ struct Settings
     bool open_folder_when_done = false;
     std::wstring backdrop = L"auto";           // auto | native | classic
     // 悬停光效强度（和 Python 版同名字段同语义）
-    std::wstring reveal_strength = L"weak";    // off | weak | strong
+    std::wstring reveal_strength = L"weak";    // weak | normal | strong
     int backdrop_opacity = 72;
 
     // 更新
@@ -371,6 +371,11 @@ private:
             minimize_animation = L"auto";
         }
         if (countdown != 0 && countdown != 3 && countdown != 5 && countdown != 10) { countdown = 0; }
+        if (reveal_strength != L"weak" && reveal_strength != L"normal"
+            && reveal_strength != L"strong")
+        {
+            reveal_strength = L"weak";
+        }
         if (last_mode != L"camera" && last_mode != L"video") { last_mode = L"camera"; }
         if (last_shape != L"rectangle" && last_shape != L"window"
             && last_shape != L"fullscreen" && last_shape != L"freeform")
