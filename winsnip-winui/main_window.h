@@ -530,24 +530,34 @@ inline void CreateMainWindowImpl()
         st->menu_layer = layer;
     }
 
-    // ---- 悬停光效（最上层，纯装饰不吃事件）----
+    // ---- 悬停光效 ----
+    //
+    // 用 Composition 的 SpriteVisual（见 reveal_overlay.h 顶部说明：XAML 的
+    // RadialGradientBrush 改 Center 不重绘，光心会停在初始位置）。
+    //
+    // SetElementChildVisual 挂的视觉在**元素自身内容之下**，所以宿主必须是一个
+    // **没有子元素的空元素** —— 否则光会被内容盖住看不见。
+    // 这里放一个透明的空 Grid 在最上层当宿主。
     {
-        auto reveal = RevealOverlay::Make(/*dark=*/true);
+        auto host = ui::ctl::Grid();
+        host.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
+        host.IsHitTestVisible(false);      // 纯装饰，不挡事件
+        ui::ctl::Grid::SetRowSpan(host, 3);
+        root.Children().Append(host);
+
+        auto reveal = RevealOverlay::Make(host, /*dark=*/true);
         if (reveal.enabled())
         {
-            ui::ctl::Grid::SetRowSpan(reveal.root(), 3);
-            root.Children().Append(reveal.root());
-
             auto rv = std::make_shared<RevealOverlay>(reveal);
-            auto rv_root = reveal.root();
 
-            // 关键：GetCurrentPoint 的参照系必须是光效层自己。
-            // 传 nullptr 拿到的是**屏幕坐标**，光心会跑到窗口外，
-            // 看起来就是"整片亮"或者"根本没光"。
-            auto on_move = [rv, rv_root](winrt::Windows::Foundation::IInspectable const&,
-                                         ui::xaml::Input::PointerRoutedEventArgs const& e)
+            // 参照系用触发事件的那个元素（root / content / 标题栏 / 命令栏），
+            // 它们的原点都对齐窗口左上角，尺寸用窗口常量的 620×287
+            auto on_move2 = [rv](winrt::Windows::Foundation::IInspectable const& sender,
+                                 ui::xaml::Input::PointerRoutedEventArgs const& e)
             {
-                auto pos = e.GetCurrentPoint(rv_root).Position();
+                auto el = sender.try_as<ui::xaml::UIElement>();
+                if (!el) { return; }
+                auto pos = e.GetCurrentPoint(el).Position();
                 rv->move_to(pos.X, pos.Y, 620.0, 287.0, 1.0);
             };
             auto on_leave = [rv](winrt::Windows::Foundation::IInspectable const&,
@@ -556,22 +566,21 @@ inline void CreateMainWindowImpl()
                 rv->hide();
             };
 
-            // 挂在所有区域上：标题栏 / 命令栏 / 内容区都要能点亮
-            root.PointerMoved(on_move);
+            root.PointerMoved(on_move2);
             root.PointerExited(on_leave);
-            content.PointerMoved(on_move);
+            content.PointerMoved(on_move2);
             content.PointerExited(on_leave);
-            tb.root.PointerMoved(on_move);
+            tb.root.PointerMoved(on_move2);
             tb.root.PointerExited(on_leave);
-            cmd.root.PointerMoved(on_move);
+            cmd.root.PointerMoved(on_move2);
             cmd.root.PointerExited(on_leave);
+
             wprintf(L"[shell] reveal overlay: on (strength=%ls)\n",
                     settings().reveal_strength.c_str());
         }
         else
         {
-            printf("[shell] reveal overlay: off (reveal_strength=%ls)\n",
-                   "off");
+            printf("[shell] reveal overlay: off\n");
         }
         fflush(stdout);
     }
@@ -579,8 +588,8 @@ inline void CreateMainWindowImpl()
     // ============ 窗口 ============
     winrt::Microsoft::UI::Xaml::Window window;
     window.Title(L"截图工具");
-    // 明确关掉系统背景材质。WinUI 3 默认会给窗口挂 Mica，
-    // 在深色主题下能看到壁纸透出来 —— 而 Python 版是纯色底。
+    // 关掉系统背景材质。SystemBackdrop(nullptr) 实测没生效（壁纸照样透），
+    // 改用 DWM：DWMWA_SYSTEMBACKDROP_TYPE(38) = DWMSBT_NONE(1)。
     window.SystemBackdrop(nullptr);
     window.Content(root);
 
@@ -588,6 +597,28 @@ inline void CreateMainWindowImpl()
     {
         // 620×287，照 CARD_WIDTH / CARD_HEIGHT
         aw.Resize({ 620, 287 });
+
+        // DWM 层面关掉 Mica / Acrylic
+        {
+            HWND hwnd = hwnd_of(window);
+            if (hwnd)
+            {
+                auto dwm = ::LoadLibraryW(L"dwmapi.dll");
+                if (dwm)
+                {
+                    using PfnSet = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+                    auto fn = reinterpret_cast<PfnSet>(
+                        ::GetProcAddress(dwm, "DwmSetWindowAttribute"));
+                    if (fn)
+                    {
+                        constexpr DWORD kSystemBackdropType = 38;
+                        constexpr int kNone = 1;   // DWMSBT_NONE
+                        int none = kNone;
+                        fn(hwnd, kSystemBackdropType, &none, sizeof(none));
+                    }
+                }
+            }
+        }
 
         // 内容延伸到标题栏，拖动交给系统托管。
         // 注意 ExtendsContentIntoTitleBar 在 AppWindow.TitleBar 上，

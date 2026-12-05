@@ -1,31 +1,30 @@
-// reveal_overlay.h —— 悬停光效（Windows 10/11 的 "Reveal" 高光）
+// reveal_overlay.h —— 悬停光效（Windows 的 "Reveal" 高光）
 //
-// 照 Python 版 winsnip/ui/widgets.py 的 RevealOverlay（137 行自绘）：
-//
-//   一层覆盖整个窗口的径向渐变，光心跟着鼠标走。
+// 照 Python 版 winsnip/ui/widgets.py 的 RevealOverlay（137 行自绘）。
 //
 //   色标（照抄）：
 //     offset 0.00  → 透明度 peak
 //     offset 0.30  → peak * 0.42
 //     offset 0.65  → peak * 0.10
 //     offset 1.00  → 0
-//
-//   peak：
-//     深色主题  0.15 * strength   （光源在白底上没有余量，只能给一点点）
-//     浅色主题  0.50 * strength   （浅色卡片 #F3F3F3 只有 12 级余量，给强了会像污渍）
-//
+//   peak：深色 0.15 * strength；浅色 0.50 * strength
 //   半径：min(max(w,h) * 0.34, 300)
 //
-// Python 版用 QRadialGradient + QPainterPath 裁圆角 + 叠一层噪点纹理
-// （噪点是为了破 8bit 径向渐变的色带）。这里用 XAML 的 RadialGradientBrush，
-// 只需要设 Center / RadiusX / RadiusY 和几个 GradientStop。
+// ## 为什么用 Composition 而不是 XAML 的 RadialGradientBrush
 //
-// 噪点那层没做 —— 它要一张 tiled pixmap，XAML 里得用 ImageBrush + 图片资源。
-// 实测色带在 300px 半径下不算明显，先留着这个差异。
+// 试过 XAML 的 Microsoft.UI.Xaml.Media.RadialGradientBrush：
+//   · MappingMode=Absolute 设了不生效（回读还是 0），像素值被当比例解释
+//   · 改成相对比例后，改 Center **不触发重绘** —— 光心停在初始的 (0.5,0.5)
+// 这两条一起导致"光在固定位置不动"。
+//
+// Composition 的 CompositionRadialGradientBrush 是给动画设计的：
+// EllipseCenter / EllipseRadius 改动立即生效，不需要重新赋 Background。
 #pragma once
 
-#include <cmath>
 #include <memory>
+
+#include <winrt/Microsoft.UI.Composition.h>
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 
 #include "config.h"
 #include "ui.h"
@@ -38,18 +37,17 @@ class RevealOverlay
 public:
     struct State
     {
-        ui::ctl::Border root{ nullptr };
-        ui::xaml::Media::RadialGradientBrush brush{ nullptr };
+        winrt::Microsoft::UI::Composition::SpriteVisual visual{ nullptr };
+        winrt::Microsoft::UI::Composition::CompositionRadialGradientBrush brush{ nullptr };
         double peak = 0.0;
-        double radius = 300.0;
-        bool dark = true;
     };
 
-    // dark：当前是不是深色主题
-    static RevealOverlay Make(bool dark)
+    // element：要挂光效的 UIElement（光效会画在它**下面一层**，
+    //          用 SetElementChildVisual，不影响元素自己的背景）
+    // 返回的对象只管更新状态，绘制由 Composition 负责。
+    static RevealOverlay Make(ui::xaml::UIElement const& element, bool dark)
     {
         auto st = std::make_shared<State>();
-        st->dark = dark;
 
         // 强度系数（照 Python 版 settings 里的 reveal_strength）
         auto strength_of = [](std::wstring const& s) -> double
@@ -61,59 +59,61 @@ public:
         double strength = strength_of(settings().reveal_strength);
         st->peak = (dark ? 0.15 : 0.50) * strength;
 
-        auto brush = ui::xaml::Media::RadialGradientBrush();
-        // 用默认的 RelativeToBoundingBox：Center / Radius 都填 0..1 的比例。
-        // 原本想用 MappingMode=Absolute 填像素坐标，但实测设了不生效
-        // （回读 MappingMode 还是 0），Center 被当比例解释，光心直接飞了。
-        brush.Center({ 0.5, 0.5 });
-        brush.RadiusX(0.5);
-        brush.RadiusY(0.5);
+        if (st->peak <= 0.0)
+        {
+            RevealOverlay r;
+            r.state_ = st;
+            return r;
+        }
 
-        // 色标：和 Python 版逐项对应
-        auto s0 = ui::xaml::Media::GradientStop();
-        s0.Offset(0.0);
-        s0.Color(winrt::Windows::UI::Color{
-            static_cast<unsigned char>(255 * st->peak), 255, 255, 255 });
-        brush.GradientStops().Append(s0);
+        auto compositor = winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview
+                              ::GetElementVisual(element)
+                              .Compositor();
 
-        auto s1 = ui::xaml::Media::GradientStop();
-        s1.Offset(0.30);
-        s1.Color(winrt::Windows::UI::Color{
-            static_cast<unsigned char>(255 * st->peak * 0.42), 255, 255, 255 });
-        brush.GradientStops().Append(s1);
+        auto brush = compositor.CreateRadialGradientBrush();
+        // 归一化坐标：0.5 = 元素中心，1.0 = 铺满整个元素
+        brush.EllipseCenter({ 0.5f, 0.5f });
+        brush.EllipseRadius({ 0.5f, 0.5f });
 
-        auto s2 = ui::xaml::Media::GradientStop();
-        s2.Offset(0.65);
-        s2.Color(winrt::Windows::UI::Color{
-            static_cast<unsigned char>(255 * st->peak * 0.10), 255, 255, 255 });
-        brush.GradientStops().Append(s2);
+        auto stop = [&](float offset, float alpha)
+        {
+            auto g = compositor.CreateColorGradientStop();
+            g.Offset(offset);
+            g.Color(winrt::Windows::UI::Color{
+                static_cast<unsigned char>(255.0f * alpha), 255, 255, 255 });
+            return g;
+        };
+        auto stops = brush.ColorStops();
+        stops.InsertAt(0, stop(0.0f, static_cast<float>(st->peak)));
+        stops.InsertAt(1, stop(0.30f, static_cast<float>(st->peak * 0.42)));
+        stops.InsertAt(2, stop(0.65f, static_cast<float>(st->peak * 0.10)));
+        stops.InsertAt(3, stop(1.00f, 0.0f));
 
-        auto s3 = ui::xaml::Media::GradientStop();
-        s3.Offset(1.0);
-        s3.Color(winrt::Windows::UI::Color{ 0, 255, 255, 255 });
-        brush.GradientStops().Append(s3);
+        auto visual = compositor.CreateSpriteVisual();
+        visual.Brush(brush);
+        visual.Opacity(0.0f);
 
-        auto border = ui::ctl::Border();
-        border.Background(brush);
-        // 纯装饰：不吃鼠标事件、不参与命中测试
-        border.IsHitTestVisible(false);
-        border.Opacity(0.0);
-        st->root = border;
+        // 挂到元素的**子视觉**上 —— 会盖在元素背景之上、内容之下
+        winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview
+            ::SetElementChildVisual(element, visual);
+
+        st->visual = visual;
         st->brush = brush;
 
         RevealOverlay r;
-        r.root_ = border;
         r.state_ = st;
         return r;
     }
 
-    ui::ctl::Border root() const { return root_; }
-
-    // 鼠标移到 (x, y)（控件内坐标）+ 当前透明度 0..1
+    // 鼠标移到 (x, y)（元素内像素坐标）+ 透明度 0..1
     void move_to(double x, double y, double width, double height, double reveal)
     {
         auto st = state_;
-        if (!st || st->peak <= 0.0)
+        if (!st || st->peak <= 0.0 || !st->brush)
+        {
+            return;
+        }
+        if (width <= 1.0 || height <= 1.0)
         {
             return;
         }
@@ -123,29 +123,32 @@ public:
         {
             return;
         }
-        // RelativeToBoundingBox：所有值都是相对元素尺寸的比例
-        double w = (width > 1.0) ? width : 1.0;
-        double h = (height > 1.0) ? height : 1.0;
-        st->brush.Center({ static_cast<float>(x / w), static_cast<float>(y / h) });
-        st->brush.RadiusX(static_cast<float>(radius / w));
-        st->brush.RadiusY(static_cast<float>(radius / h));
-        st->root.Opacity(reveal < 0.0 ? 0.0 : (reveal > 1.0 ? 1.0 : reveal));
+
+        // Composition 用归一化坐标，且每次都重新设 —— 改属性会立即重绘
+        st->brush.EllipseCenter({
+            static_cast<float>(x / width),
+            static_cast<float>(y / height) });
+        st->brush.EllipseRadius({
+            static_cast<float>(radius / width),
+            static_cast<float>(radius / height) });
+
+        // 视觉尺寸要跟上元素，否则 SpriteVisual 默认是 0×0 什么都看不到
+        st->visual.Size({ static_cast<float>(width), static_cast<float>(height) });
+        st->visual.Opacity(
+            static_cast<float>(reveal < 0.0 ? 0.0 : (reveal > 1.0 ? 1.0 : reveal)));
     }
 
-    // 鼠标离开
     void hide()
     {
-        if (root_)
+        if (state_ && state_->visual)
         {
-            root_.Opacity(0.0);
+            state_->visual.Opacity(0.0f);
         }
     }
 
-    // 是否启用（off 时整层不工作）
     bool enabled() const { return state_ && state_->peak > 0.0; }
 
 private:
-    ui::ctl::Border root_{ nullptr };
     std::shared_ptr<State> state_;
 };
 
