@@ -14,6 +14,7 @@
 #include <string>
 
 #include "segmented.h"
+#include "vector_icons.h"
 #include "ui.h"
 
 namespace app
@@ -22,8 +23,9 @@ namespace app
 namespace detail
 {
 
-// 带 chevron 的图标按钮
-inline ui::ctl::Border MakeIconButton(std::wstring_view glyph,
+// 带 chevron 的图标按钮。
+// icon_element 可以是 FontIcon，也可以是 vector_icons 里画出来的 Path。
+inline ui::ctl::Border MakeIconButton(ui::xaml::UIElement icon_element,
                                       double width,
                                       double height,
                                       bool with_chevron,
@@ -37,13 +39,7 @@ inline ui::ctl::Border MakeIconButton(std::wstring_view glyph,
     row.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
     row.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
 
-    auto icon = ui::ctl::FontIcon();
-    icon.Glyph(winrt::hstring(glyph));
-    icon.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
-    icon.FontSize(16);
-    icon.Foreground(ui::Brush(fg));
-    icon.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
-    row.Children().Append(icon);
+    row.Children().Append(icon_element);
 
     if (with_chevron)
     {
@@ -123,8 +119,8 @@ struct CommandBar
 };
 
 inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
-                                 std::wstring_view shape_glyph,
-                                 std::wstring_view audio_glyph,
+                                 ui::xaml::UIElement shape_icon,
+                                 ui::xaml::UIElement audio_icon,
                                  winrt::Windows::UI::Color fg,
                                  winrt::Windows::UI::Color fg_secondary,
                                  winrt::Windows::UI::Color accent,
@@ -153,11 +149,11 @@ inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
                                    accent, fg_secondary, on_mode);
     row.Children().Append(cb.segmented.root());
 
-    cb.shape_button = detail::MakeIconButton(shape_glyph, 64, 36, true,
+    cb.shape_button = detail::MakeIconButton(shape_icon, 64, 36, true,
                                              fg, hover_bg, on_shape);
     row.Children().Append(cb.shape_button);
 
-    cb.audio_button = detail::MakeIconButton(audio_glyph, 64, 36, true,
+    cb.audio_button = detail::MakeIconButton(audio_icon, 64, 36, true,
                                              fg, hover_bg, on_audio);
     row.Children().Append(cb.audio_button);
 
@@ -172,7 +168,13 @@ inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
     bar.ColumnDefinitions().Append(c0);
     bar.ColumnDefinitions().Append(c1);
 
-    auto more = detail::MakeIconButton(L"\uE712", 40, 36, false, fg, hover_bg, on_more);
+    auto more_icon = ui::ctl::FontIcon();
+    more_icon.Glyph(L"\uE712");   // More
+    more_icon.FontFamily(ui::media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
+    more_icon.FontSize(16);
+    more_icon.Foreground(ui::Brush(fg));
+    more_icon.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
+    auto more = detail::MakeIconButton(more_icon, 40, 36, false, fg, hover_bg, on_more);
     more.Margin({ 0, 0, 8, 0 });
     more.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
     ui::ctl::Grid::SetColumn(more, 1);

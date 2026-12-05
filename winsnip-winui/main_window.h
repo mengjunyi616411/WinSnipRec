@@ -40,6 +40,7 @@
 #include "title_bar.h"
 #include "tray.h"
 #include "ui.h"
+#include "vector_icons.h"
 #include "ui_state.h"
 
 namespace app
@@ -509,8 +510,8 @@ inline void CreateMainWindowImpl()
 
     auto cmd = MakeCommandBar(
         st->mode == L"video" ? 1 : 0,
-        shape_glyph(st->shape),
-        audio_glyph(settings().mic_enabled, settings().system_audio),
+        icons::shape(st->shape, 18, c.text_primary),
+        icons::mic(/*muted=*/!settings().mic_enabled, 18, c.text_primary),
         c.text_primary, c.text_secondary, c.accent, ui::theme::rgb(0x3A, 0x3A, 0x3A),
         on_new, mode_changed, on_shape, on_audio, on_more);
     st->segmented = cmd.segmented;
