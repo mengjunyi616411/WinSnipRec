@@ -24,6 +24,7 @@
 // 实测色带在 300px 半径下不算明显，先留着这个差异。
 #pragma once
 
+#include <cmath>
 #include <memory>
 
 #include "config.h"
@@ -61,11 +62,12 @@ public:
         st->peak = (dark ? 0.15 : 0.50) * strength;
 
         auto brush = ui::xaml::Media::RadialGradientBrush();
-        // Absolute 让 Center / Radius 用控件内的绝对像素坐标，跟着鼠标改更方便
-        brush.MappingMode(ui::xaml::Media::BrushMappingMode::Absolute);
-        brush.Center({ 0, 0 });
-        brush.RadiusX(1.0);
-        brush.RadiusY(1.0);
+        // 用默认的 RelativeToBoundingBox：Center / Radius 都填 0..1 的比例。
+        // 原本想用 MappingMode=Absolute 填像素坐标，但实测设了不生效
+        // （回读 MappingMode 还是 0），Center 被当比例解释，光心直接飞了。
+        brush.Center({ 0.5, 0.5 });
+        brush.RadiusX(0.5);
+        brush.RadiusY(0.5);
 
         // 色标：和 Python 版逐项对应
         auto s0 = ui::xaml::Media::GradientStop();
@@ -121,9 +123,12 @@ public:
         {
             return;
         }
-        st->brush.Center({ static_cast<float>(x), static_cast<float>(y) });
-        st->brush.RadiusX(radius);
-        st->brush.RadiusY(radius);
+        // RelativeToBoundingBox：所有值都是相对元素尺寸的比例
+        double w = (width > 1.0) ? width : 1.0;
+        double h = (height > 1.0) ? height : 1.0;
+        st->brush.Center({ static_cast<float>(x / w), static_cast<float>(y / h) });
+        st->brush.RadiusX(static_cast<float>(radius / w));
+        st->brush.RadiusY(static_cast<float>(radius / h));
         st->root.Opacity(reveal < 0.0 ? 0.0 : (reveal > 1.0 ? 1.0 : reveal));
     }
 
