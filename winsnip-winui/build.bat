@@ -78,7 +78,7 @@ cl /nologo /std:c++17 /EHsc /W4 /permissive- /utf-8 /Zi /DEBUG /MAP ^
    /link /MAP:"%OUT%\%OUTNAME%.map" /NODEFAULTLIB:OLDNAMES ^
    Microsoft.WindowsAppRuntime.Bootstrap.lib WindowsApp.lib ^
    Shell32.lib Ole32.lib User32.lib Advapi32.lib ^
-   Gdi32.lib Gdiplus.lib Windowscodecs.lib Shlwapi.lib Comdlg32.lib
+   Gdi32.lib Gdiplus.lib Windowscodecs.lib Winhttp.lib Shlwapi.lib Comdlg32.lib
 
 if errorlevel 1 (
     echo.

@@ -17,6 +17,7 @@
 #include "input_box.h"
 #include "ui_state.h"
 #include "startup.h"
+#include "update.h"
 #include "ui.h"
 
 namespace app
@@ -430,8 +431,59 @@ inline ui::ctl::Page MakeSettingsPage()
             L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连",
             proxyBtn, fg1, fg2, divider).root);
 
-        addRow(box, L"检查更新", L"尚未检查",
-                   ui::MakeButton(L"立即检查", true));
+        // 「立即检查」：同步调 update::check()。网络请求最多 8 秒
+        // （WinHTTP 超时），期间界面会短暂卡一下 —— 和 Python 版一样是同步的。
+        {
+            auto updateNote = ui::Caption(L"尚未检查");
+            updateNote.Foreground(fg2);
+            updateNote.Margin({ 0, 4, 0, 0 });
+
+            auto checkBtn = ui::MakeButton(L"立即检查", true);
+            checkBtn.Tapped([checkBtn, updateNote](
+                winrt::Windows::Foundation::IInspectable const&,
+                ui::xaml::Input::TappedRoutedEventArgs const&)
+            {
+                updateNote.Text(L"检查中…");
+                printf("[update] 开始检查\n");
+                fflush(stdout);
+
+                auto info = update::check(L"", settings().update_channel);
+                if (!info.error.empty())
+                {
+                    updateNote.Text(L"检查失败：" + info.error);
+                    wprintf(L"[update] 失败：%ls\n", info.error.c_str());
+                    fflush(stdout);
+                    return;
+                }
+                if (info.found)
+                {
+                    updateNote.Text(L"发现新版本 " + info.version);
+                    wprintf(L"[update] 有新版本 %ls -> %ls\n",
+                            info.version.c_str(), info.url.c_str());
+                    fflush(stdout);
+                    std::wstring prompt = L"发现新版本 " + info.version
+                                        + L"\n\n当前版本：" + std::wstring(update::kCurrentVersion)
+                                        + L"\n\n要打开下载页吗？";
+                    if (::MessageBoxW(nullptr, prompt.c_str(), L"检查更新",
+                                      MB_YESNO | MB_ICONINFORMATION) == IDYES)
+                    {
+                        auto target = update::mirror_url(info.url, settings().update_mirror);
+                        ::ShellExecuteW(nullptr, L"open", target.c_str(),
+                                        nullptr, nullptr, SW_SHOWNORMAL);
+                    }
+                }
+                else
+                {
+                    updateNote.Text(L"已是最新版本（"
+                                    + std::wstring(update::kCurrentVersion) + L"）");
+                    printf("[update] 已是最新\n");
+                    fflush(stdout);
+                }
+            });
+
+            addRow(box, L"检查更新", L"从 GitHub Releases 查是否有新版本", checkBtn);
+            box.Children().Append(updateNote);
+        }
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }

@@ -21,6 +21,7 @@
 #include "capture.h"
 #include "config.h"
 #include "control_bar.h"
+#include "update.h"
 #include "preview_window.h"
 #include "startup.h"
 #include "input_box.h"
@@ -116,6 +117,33 @@ winrt::Microsoft::UI::Xaml::Application g_app{ nullptr };
 int main()
 {
     // --save-test：只做一次「读 -> 改 -> 写」然后退出，用于验证和 Python 版互通
+    if (wcsstr(::GetCommandLineW(), L"--update-test") != nullptr)
+    {
+        printf("== update check ==\n");
+        printf("  current = ");
+        wprintf(L"%ls\n", app::update::kCurrentVersion);
+        printf("  repo    = ");
+        wprintf(L"%ls\n", app::update::kDefaultRepo);
+        fflush(stdout);
+
+        auto info = app::update::check(L"", L"stable");
+        if (!info.error.empty())
+        {
+            printf("  FAILED: ");
+            wprintf(L"%ls\n", info.error.c_str());
+            fflush(stdout);
+            return 1;
+        }
+        printf("  version = ");
+        wprintf(L"%ls\n", info.version.c_str());
+        printf("  url     = ");
+        wprintf(L"%ls\n", info.url.c_str());
+        printf("  found   = %d\n", info.found);
+        printf("  notes   = %.80ls...\n", info.notes.c_str());
+        fflush(stdout);
+        return info.found ? 2 : 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--bar-test") != nullptr)
     {
         // 只弹录制控制条，跑 12 秒，看能不能稳定绘制
