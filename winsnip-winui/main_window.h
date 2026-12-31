@@ -59,6 +59,22 @@ inline std::function<void()> g_test_settings_refresh;
 namespace detail
 {
 
+// 把动作排到主窗口 UI 线程执行。
+// 截图完成后会弹 WinUI 预览窗口（show_preview_window），它必须在 UI 线程；
+// 热键、托盘回调都在别的线程，不能直接调 capture_once()。
+inline void post_to_ui(std::function<void()> fn)
+{
+    if (auto w = g_window)
+    {
+        if (auto dq = w.DispatcherQueue())
+        {
+            dq.TryEnqueue([fn = std::move(fn)]() { fn(); });
+            return;
+        }
+    }
+    fn();
+}
+
 // 主界面的可变状态（菜单回调要读要写，用 shared_ptr 共享）
 struct MainState
 {
@@ -364,22 +380,21 @@ inline void CreateMainWindowImpl()
         st->mode = (index == 1) ? L"video" : L"camera";
         settings().last_mode = st->mode;
         settings().save();
-        // 更新提示（走 HotkeyHint 的 Fluent content transition）
-        if (st->mode == L"video")
-        {
-            st->hint.set_hint(main_hint_text(true), L"");
-        }
-        else
-        {
-            st->hint.set_hint(main_hint_text(false), L"");
-        }
+        // 更新提示：排到 Tapped 事件返回之后再重建文本，
+        // 不在事件分发过程中清空/重建子元素。
+        post_to_ui([st] {
+            st->hint.set_hint(main_hint_text(st->mode == L"video"), L"");
+        });
     };
 
     auto on_new = [st] {
-        auto r = (st->mode == L"video") ? actions::start_recording()
-                                        : actions::capture_once();
-        printf("[main] %ls\n", r.message.c_str());
-        fflush(stdout);
+        // 不在 Tapped 处理函数里直接阻塞/建新窗口：排到消息循环下一拍
+        post_to_ui([st] {
+            auto r = (st->mode == L"video") ? actions::start_recording()
+                                            : actions::capture_once();
+            printf("[main] %ls\n", r.message.c_str());
+            fflush(stdout);
+        });
     };
 
     // 弹自绘菜单。
@@ -793,13 +808,13 @@ inline void CreateMainWindowImpl()
         auto& cfg2 = settings();
         std::vector<HotkeyManager::Binding> binds = {
             { 1, { cfg2.hotkey_snip, L"Ctrl+Alt+S", L"Ctrl+Shift+S", L"Alt+F9" },
-              [] { auto r = actions::capture_once(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+              [] { post_to_ui([] { auto r = actions::capture_once(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); }); } },
             { 2, { cfg2.hotkey_record, L"Ctrl+Alt+R", L"Ctrl+Shift+R", L"Alt+F10" },
-              [] { auto r = actions::start_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+              [] { post_to_ui([] { auto r = actions::start_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); }); } },
             { 3, { cfg2.hotkey_pause, L"Ctrl+Alt+P", L"Alt+F11" },
-              [] { auto r = actions::toggle_pause(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+              [] { post_to_ui([] { auto r = actions::toggle_pause(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); }); } },
             { 4, { cfg2.hotkey_stop, L"Ctrl+Alt+Q", L"Alt+F12" },
-              [] { auto r = actions::stop_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); } },
+              [] { post_to_ui([] { auto r = actions::stop_recording(); printf("[hotkey] %ls\n", r.message.c_str()); fflush(stdout); }); } },
         };
         int n = hotkeys.bind(binds);
         state::hotkey_ok = n;
@@ -825,11 +840,11 @@ inline void CreateMainWindowImpl()
     // ============ 托盘 ============
     static TrayIcon tray;
     tray.set_callbacks(TrayIcon::Callbacks{
-        [] { if (auto w = g_window) { w.Activate(); } },
-        [] { actions::capture_once(); },
-        [] { actions::start_recording(); },
-        [] { actions::toggle_pause(); },
-        [] { actions::stop_recording(); },
+        [] { post_to_ui([] { if (auto w = g_window) { w.Activate(); } }); },
+        [] { post_to_ui([] { actions::capture_once(); }); },
+        [] { post_to_ui([] { actions::start_recording(); }); },
+        [] { post_to_ui([] { actions::toggle_pause(); }); },
+        [] { post_to_ui([] { actions::stop_recording(); }); },
         [] { ::PostQuitMessage(0); } });
     bool trayOk = tray.start(L"截图工具");
     printf("[shell] tray icon: %s\n", trayOk ? "ok" : "failed");

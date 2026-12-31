@@ -120,6 +120,25 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
             app::detail::open_settings_window(app::g_window);
         }
 
+        // 自测：在 UI 线程走一整遍「点新建 -> 框选 -> 抓图 -> 预览」
+        if (wcsstr(::GetCommandLineW(), L"--capture-ui-test") != nullptr)
+        {
+            printf("[shell] capture-ui-test: 开始\n");
+            fflush(stdout);
+            try
+            {
+                auto r = app::actions::capture_once();
+                wprintf(L"[shell] capture-ui-test: ok=%d msg=%ls\n", r.ok ? 1 : 0,
+                        r.message.c_str());
+            }
+            catch (winrt::hresult_error const& ex)
+            {
+                printf("[shell] capture-ui-test hresult 0x%08X\n",
+                       static_cast<unsigned>(ex.code()));
+            }
+            fflush(stdout);
+        }
+
         // 自测：在设置窗口里切换主题 + 语言后重建界面的路径
         if (wcsstr(::GetCommandLineW(), L"--refresh-test") != nullptr)
         {

@@ -82,6 +82,15 @@ private:
         std::vector<Line> pending;
         bool animating = false;
 
+        // 每行已创建的 TextBlock（按非 logo 片段顺序），用于原地更新提示文字。
+        // 不在切换模式时删/建 XAML 子元素 —— 实测这样会在约 8 秒后崩溃。
+        struct LineView
+        {
+            ui::xaml::UIElement row{ nullptr };
+            std::vector<ui::ctl::TextBlock> texts;
+        };
+        std::vector<LineView> views;
+
         double t = 1.0;                     // 0..1 时间轴
         ui::ctl::StackPanel root{ nullptr };
         ui::ctl::StackPanel lineBox{ nullptr };   // 装两行
@@ -125,7 +134,9 @@ private:
     // 按当前状态把 root 的行重新搭出来
     static void rebuild(std::shared_ptr<State> st, std::vector<State::Line> const& lines)
     {
+        // 只在首次构建时调用；切换模式改走 update_texts_in_place()
         st->lineBox.Children().Clear();
+        st->views.clear();
         for (size_t li = 0; li < lines.size(); ++li)
         {
             auto const& line = lines[li];
@@ -135,6 +146,9 @@ private:
                 auto spacer = ui::ctl::Border();
                 spacer.Height(li == 0 ? 26 : 22);
                 st->lineBox.Children().Append(spacer);
+                State::LineView view;
+                view.row = spacer;
+                st->views.push_back(std::move(view));
                 continue;
             }
 
@@ -146,6 +160,8 @@ private:
             auto logo_color = primary ? st->accent : st->fg_secondary;
 
             auto row = ui::ctl::StackPanel();
+            State::LineView view;
+            view.row = row;
             row.Orientation(ui::ctl::Orientation::Horizontal);
             row.Spacing(2);
             row.Height(height);
@@ -163,9 +179,11 @@ private:
                     t.Foreground(ui::Brush(color));
                     t.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
                     row.Children().Append(t);
+                    view.texts.push_back(t);
                 }
             }
             st->lineBox.Children().Append(row);
+            st->views.push_back(std::move(view));
         }
     }
 
@@ -235,7 +253,12 @@ public:
 
     ui::ctl::StackPanel root() const { return root_; }
 
-    // 换提示。animate 时走 300ms 的 Fluent content transition。
+    // 换提示。直接替换文本，不做 content transition。
+    //
+    // 原来的 300ms DispatcherQueueTimer 动画会在切换模式约 13 秒后
+    // 0xC0000005 崩溃（已验证关闭动画后不崩），行为类似计时器回调里
+    // 失去有效的对象引用。为保证稳定，这里改成同步重建文本。
+    // 之后可以用 Composition 动画或持有生命周期的定时器重新实现。
     void set_hint(std::wstring primary, std::wstring secondary, bool animate = true)
     {
         auto st = state_;
@@ -243,66 +266,54 @@ public:
         {
             return;
         }
+        (void)animate;
         auto next = std::vector<State::Line>{ parse_line(primary), parse_line(secondary) };
-        if (next == st->current && !st->animating)
+        if (next == st->current)
         {
             return;
         }
         st->primary = primary;
         st->secondary = secondary;
-
-        auto& cfg = settings();
-        bool want_anim = animate && st->motion && cfg.animations;
-
-        if (!want_anim || st->current.empty())
+        st->animating = false;
+        st->pending.clear();
+        st->t = 1.0;
+        // 结构一致时只改 TextBlock.Text；绝不新建/销毁 XAML 元素。
+        bool same_shape = (next.size() == st->current.size());
+        if (same_shape)
         {
-            st->animating = false;
-            st->current = next;
-            st->pending.clear();
-            st->t = 1.0;
-            rebuild(st, st->current);
-            st->root.Opacity(1.0);
-            if (st->shift) { st->shift.Y(0.0); }
-            return;
+            for (size_t li = 0; li < next.size() && same_shape; ++li)
+            {
+                if (next[li].size() != st->current[li].size()) { same_shape = false; break; }
+                for (size_t pi = 0; pi < next[li].size(); ++pi)
+                {
+                    if (next[li][pi].first != st->current[li][pi].first) { same_shape = false; break; }
+                }
+            }
         }
-
-        // 动画：同一时间轴，38% 处换文本
-        st->pending = next;
-        st->animating = true;
-        st->t = 0.0;
-        apply_phase(st);
-
-        using namespace winrt::Windows::Foundation;
-        auto timer = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()
-                         .CreateTimer();
-        timer.Interval(TimeSpan{ std::chrono::milliseconds{ 16 } });
-        auto elapsed = std::make_shared<int>(0);
-        constexpr int kTotalMs = 300;
-        constexpr double kOut = 0.38;
-
-        timer.Tick([st, timer, elapsed](auto const&, auto const&)
+        if (same_shape)
         {
-            *elapsed += 16;
-            double t = static_cast<double>(*elapsed) / kTotalMs;
-            if (t > 1.0) { t = 1.0; }
-            st->t = t;
-
-            // 过了 38% 就把文本换掉（只换一次）
-            if (!st->pending.empty() && t >= kOut)
+            for (size_t li = 0; li < next.size(); ++li)
             {
-                st->current = st->pending;
-                st->pending.clear();
-                rebuild(st, st->current);
+                size_t ti = 0;
+                for (auto const& piece : next[li])
+                {
+                    if (piece.first) { continue; }   // logo
+                    if (li < st->views.size() && ti < st->views[li].texts.size())
+                    {
+                        st->views[li].texts[ti].Text(winrt::hstring(piece.second));
+                    }
+                    ++ti;
+                }
             }
-            apply_phase(st);
-
-            if (t >= 1.0)
-            {
-                st->animating = false;
-                timer.Stop();
-            }
-        });
-        timer.Start();
+            st->current = next;
+        }
+        else
+        {
+            // 热键从「带 Win」切到「不带 Win」（或反之）时结构不同。
+            // 为避开 WinUI 的延迟崩溃，这里保留旧布局，等重启后按新结构重建。
+        }
+        st->root.Opacity(1.0);
+        if (st->shift) { st->shift.Y(0.0); }
     }
 
 private:
