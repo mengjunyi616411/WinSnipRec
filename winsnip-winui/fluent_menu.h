@@ -114,11 +114,13 @@ public:
 
             auto inner = ui::ctl::Border();      // 要圆角，必须是 Border
             inner.CornerRadius({ 5, 5, 5, 5 });   // 圆角 5
-            // checked 项给一层淡淡的底（alpha 0.035）
+            // checked 项给一层淡淡的底（alpha 0.035）：深色主题叠白，浅色主题叠黑
+            bool light_text = fg.R > 127;
             if (entry.checked && entry.enabled)
             {
-                inner.Background(ui::Brush(winrt::Windows::UI::Color{
-                    9, 255, 255, 255 }));
+                inner.Background(ui::Brush(light_text
+                    ? winrt::Windows::UI::Color{ 9, 255, 255, 255 }
+                    : winrt::Windows::UI::Color{ 9, 0, 0, 0 }));
             }
             else
             {
@@ -200,8 +202,9 @@ public:
             // 悬停 / 点击
             if (entry.enabled)
             {
+                // 悬停是 5% 的叠色；hover_bg 只给基色（深色主题用白，浅色用黑）
                 auto hover = winrt::Windows::UI::Color{
-                    static_cast<unsigned char>(hover_bg.A == 0 ? 13 : hover_bg.A),
+                    13,
                     hover_bg.R, hover_bg.G, hover_bg.B };
                 auto base_bg = inner.Background();
                 row.PointerEntered([inner, hover](winrt::Windows::Foundation::IInspectable const&,

@@ -30,9 +30,10 @@ namespace app
 inline void show_preview_window(std::wstring const& path,
                                 winrt::Microsoft::UI::Xaml::Window const& owner = nullptr)
 {
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
 
     auto root = ui::ctl::Grid();
+    root.RequestedTheme(appearance::element_theme());
     root.Background(ui::Brush(c.window_bg));
 
     ui::ctl::RowDefinition r0;
@@ -52,7 +53,7 @@ inline void show_preview_window(std::wstring const& path,
     auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);
     auto tb = MakeTitleBar(
         L"截图工具", L"\uE722", c.text_primary,
-        ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
+        c.control_bg_hover, close_hover,
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -64,7 +65,9 @@ inline void show_preview_window(std::wstring const& path,
     // Image 控件铺满，Stretch=Uniform 就是等比缩放居中（对应 Python 版
     // ImageCanvas 里 KeepAspectRatio + 居中的行为）。四周 18px 用 Padding 实现。
     auto canvas = ui::ctl::Border();
-    canvas.Background(ui::Brush(ui::theme::rgb(0x1C, 0x1C, 0x1C)));
+    canvas.Background(ui::Brush(appearance::is_dark()
+                                    ? ui::theme::rgb(0x1C, 0x1C, 0x1C)
+                                    : ui::theme::rgb(0xF0, 0xF0, 0xF0)));
     canvas.Padding({ 18, 18, 18, 18 });
 
     auto image = ui::ctl::Image();
@@ -192,8 +195,8 @@ inline void show_preview_window(std::wstring const& path,
             tb2.ExtendsContentIntoTitleBar(true);
             tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
             tb2.ButtonForegroundColor(c.text_primary);
-            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
-            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.ButtonHoverBackgroundColor(c.control_bg_hover);
+            tb2.ButtonPressedBackgroundColor(c.control_bg_pressed);
             tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
     }

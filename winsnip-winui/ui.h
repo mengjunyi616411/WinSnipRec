@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 
+#include "appearance.h"
 #include "theme.h"
 
 namespace ui
@@ -42,7 +43,9 @@ inline ctl::TextBlock Text(std::wstring_view s, double size = theme::font_body,
                            double weight = 400)
 {
     ctl::TextBlock t;
-    t.Text(winrt::hstring(s));
+    // 所有通过 UI 工厂创建的文本都走翻译表：表里没有的（路径、动态消息、
+    // 已经是译文的字符串）原样返回，所以可以只在这里接一次，覆盖整个界面。
+    t.Text(winrt::hstring(app::i18n::t(std::wstring(s))));
     t.FontSize(size);
     t.FontWeight(winrt::Windows::UI::Text::FontWeight{ static_cast<uint16_t>(weight) });
     // TextWrapping 属于 Microsoft::UI::Xaml 命名空间，不是 Controls
@@ -215,7 +218,8 @@ inline ctl::ComboBox MakeCombo(std::initializer_list<std::wstring_view> items,
     c.MinWidth(132);
     for (auto s : items)
     {
-        c.Items().Append(winrt::box_value(winrt::hstring(s)));
+        c.Items().Append(winrt::box_value(
+            winrt::hstring(app::i18n::t(std::wstring(s)))));
     }
     if (selected >= 0 && selected < static_cast<int>(items.size()))
     {
@@ -245,10 +249,15 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
                               winrt::Windows::UI::Color hover_bg = {},
                               winrt::Windows::UI::Color fg_color = {})
 {
+    auto ac = app::appearance::colors();
     auto txt = Text(label, theme::font_body, 400);
     if (fg_color.A != 0)
     {
         txt.Foreground(Brush(fg_color));
+    }
+    else if (!accent)
+    {
+        txt.Foreground(Brush(ac.text_primary));
     }
     txt.TextAlignment(xaml::TextAlignment::Center);
     txt.VerticalAlignment(xaml::VerticalAlignment::Center);
@@ -264,7 +273,7 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
     b.Background(Brush(normal_bg.A != 0 ? normal_bg
                                         : winrt::Windows::UI::Colors::Transparent()));
     b.BorderThickness({ 1, 1, 1, 1 });
-    b.BorderBrush(Brush(winrt::Windows::UI::Color{ 255, 0x3D, 0x3D, 0x3D }));
+    b.BorderBrush(Brush(ac.control_border));
 
     if (accent && accent_color.A != 0)
     {

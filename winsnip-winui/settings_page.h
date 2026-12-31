@@ -64,7 +64,8 @@ inline ui::ctl::ComboBox BindCombo(ChoiceMap const& m, std::wstring& target,
     c.MinWidth(132);
     for (auto const& l : labels)
     {
-        c.Items().Append(winrt::box_value(winrt::hstring(l)));
+        c.Items().Append(winrt::box_value(
+            winrt::hstring(app::i18n::t(std::wstring(l)))));
     }
     c.SelectedIndex(initial);
     auto values = std::make_shared<std::vector<std::wstring>>(m.values);
@@ -117,7 +118,8 @@ inline ui::ctl::ComboBox BindIntCombo(std::vector<int> const& values,
     c.MinWidth(132);
     for (auto const& l : labels)
     {
-        c.Items().Append(winrt::box_value(winrt::hstring(l)));
+        c.Items().Append(winrt::box_value(
+            winrt::hstring(app::i18n::t(l))));
     }
     int initial = 0;
     for (size_t i = 0; i < values.size(); ++i)
@@ -147,10 +149,10 @@ inline ui::ctl::ComboBox BindIntCombo(std::vector<int> const& values,
 
 }  // namespace detail
 
-inline ui::ctl::Page MakeSettingsPage()
+inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr)
 {
     auto& cfg = settings();
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
     auto fg1 = ui::Brush(c.text_primary);
     auto fg2 = ui::Brush(c.text_secondary);
     auto divider = ui::Brush(c.separator);
@@ -158,6 +160,8 @@ inline ui::ctl::Page MakeSettingsPage()
     auto cardBorder = ui::Brush(c.separator);
 
     auto root = ui::ctl::StackPanel();
+    // 让 ComboBox / ToggleSwitch / ScrollViewer 等系统模板控件跟随当前主题
+    root.RequestedTheme(appearance::element_theme());
     root.Padding({ ui::theme::space_24, ui::theme::space_24,
                    ui::theme::space_24, ui::theme::space_32 });
     root.Spacing(ui::theme::space_4);
@@ -180,6 +184,10 @@ inline ui::ctl::Page MakeSettingsPage()
         std::wstring hay{ title };
         hay += L" ";
         hay += subtitle;
+        hay += L" ";
+        hay += app::i18n::t(std::wstring(title));
+        hay += L" ";
+        hay += app::i18n::t(std::wstring(subtitle));
         for (auto& ch : hay) { ch = static_cast<wchar_t>(towlower(ch)); }
         rows->push_back(FilterRow{ row.root, hay });
     };
@@ -221,8 +229,8 @@ inline ui::ctl::Page MakeSettingsPage()
         auto searchBox = ui::ctl::Border();
         searchBox.Height(32);
         searchBox.CornerRadius({ 4, 4, 4, 4 });
-        searchBox.Background(ui::Brush(ui::theme::rgb(0x25, 0x25, 0x25)));
-        searchBox.BorderBrush(ui::Brush(c.separator));
+        searchBox.Background(ui::Brush(c.control_bg));
+        searchBox.BorderBrush(ui::Brush(c.control_border));
         searchBox.BorderThickness({ 1, 1, 1, 1 });
         searchBox.Child(searchGrid);
         searchBox.Margin({ 0, 0, 0, ui::theme::space_8 });
@@ -255,7 +263,7 @@ inline ui::ctl::Page MakeSettingsPage()
                 r.root.Visibility(show ? ui::xaml::Visibility::Visible
                                        : ui::xaml::Visibility::Collapsed);
             }
-            searchText.Text(q.empty() ? L"搜索设置" : query);
+            searchText.Text(q.empty() ? app::i18n::t(L"搜索设置") : query);
             searchText.Foreground(fg2);
         });
 
@@ -280,13 +288,22 @@ inline ui::ctl::Page MakeSettingsPage()
 
         ChoiceMap lang{ { L"system", L"zh-Hans", L"zh-Hant", L"en", L"ja" },
                         { L"跟随系统", L"简体中文", L"繁體中文", L"English", L"日本語" } };
+        // 语言切换：写盘 + 立即切换 i18n + 重建界面（设置窗口当场变成新语言）
         addRow(box, L"界面语言", L"切换后立即生效，无需重启",
-                   BindCombo(lang, cfg.language));
+               BindCombo(lang, cfg.language, [on_refresh]
+               {
+                   app::i18n::set_language(settings().language);
+                   if (on_refresh) { on_refresh(); }
+               }));
 
         ChoiceMap theme{ { L"system", L"light", L"dark" },
                          { L"跟随系统", L"浅色", L"深色" } };
+        // 主题切换：写盘后立刻重画界面
         addRow(box, L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
-               BindCombo(theme, cfg.theme));
+               BindCombo(theme, cfg.theme, [on_refresh]
+               {
+                   if (on_refresh) { on_refresh(); }
+               }));
 
         // 顺序照 Python 版：跟随系统 / Windows 11 / Windows 10
         ChoiceMap style{ { L"system", L"win11", L"win10" },
@@ -416,9 +433,7 @@ inline ui::ctl::Page MakeSettingsPage()
                 }
             }
         });
-        box.Children().Append(ui::MakeSettingRow(
-            L"下载镜像", L"GitHub 下载加速前缀，留空则直连",
-            mirrorBtn, fg1, fg2, divider).root);
+        addRow(box, L"下载镜像", L"GitHub 下载加速前缀，留空则直连", mirrorBtn);
 
         auto proxyBtn = ui::MakeButton(cfg.update_proxy.empty() ? L"（跟随系统）"
                                                                  : cfg.update_proxy);
@@ -446,9 +461,7 @@ inline ui::ctl::Page MakeSettingsPage()
                 }
             }
         });
-        box.Children().Append(ui::MakeSettingRow(
-            L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连",
-            proxyBtn, fg1, fg2, divider).root);
+        addRow(box, L"网络代理", L"留空跟随 Windows 系统代理；direct 强制直连", proxyBtn);
 
         // 「立即检查」：同步调 update::check()。网络请求最多 8 秒
         // （WinHTTP 超时），期间界面会短暂卡一下 —— 和 Python 版一样是同步的。
@@ -512,17 +525,15 @@ inline ui::ctl::Page MakeSettingsPage()
     {
         auto box = ui::ctl::StackPanel();
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"帧率", L"60 fps 更顺滑，30 fps 体积更小",
-            BindIntCombo({ 15, 24, 30, 60 },
-                         { L"15 fps", L"24 fps", L"30 fps", L"60 fps" },
-                         cfg.fps), fg1, fg2, divider).root);
+        addRow(box, L"帧率", L"60 fps 更顺滑，30 fps 体积更小",
+               BindIntCombo({ 15, 24, 30, 60 },
+                            { L"15 fps", L"24 fps", L"30 fps", L"60 fps" },
+                            cfg.fps));
 
-        box.Children().Append(ui::MakeSettingRow(
-            L"画质", L"CRF 越低越清晰，文件越大",
-            BindIntCombo({ 18, 23, 28 },
-                         { L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" },
-                         cfg.crf), fg1, fg2, divider).root);
+        addRow(box, L"画质", L"CRF 越低越清晰，文件越大",
+               BindIntCombo({ 18, 23, 28 },
+                            { L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" },
+                            cfg.crf));
 
         addRow(box, L"录制鼠标光标", L"录屏时把鼠标指针画进画面",
                    BindToggle(cfg.capture_cursor));
@@ -573,7 +584,7 @@ inline ui::ctl::Page MakeSettingsPage()
 
         // 一个可编辑的热键项：点按钮弹输入框，改完立即存盘
         auto hotkeyRow = [&](std::wstring const& title, std::wstring const& subtitle,
-                             std::wstring& target) -> ui::xaml::UIElement
+                             std::wstring& target)
         {
             auto btn = ui::MakeButton(target);
             std::wstring* tgt = &target;
@@ -605,13 +616,13 @@ inline ui::ctl::Page MakeSettingsPage()
                     }
                 }
             });
-            return ui::MakeSettingRow(title, subtitle, btn, fg1, fg2, divider).root;
+            addRow(box, title, subtitle, btn);
         };
 
-        box.Children().Append(hotkeyRow(L"截图", L"任意界面按下即开始框选", cfg.hotkey_snip));
-        box.Children().Append(hotkeyRow(L"录屏", L"任意界面按下即开始框选", cfg.hotkey_record));
-        box.Children().Append(hotkeyRow(L"暂停 / 继续", L"录制过程中生效", cfg.hotkey_pause));
-        box.Children().Append(hotkeyRow(L"停止", L"录制过程中生效", cfg.hotkey_stop));
+        hotkeyRow(L"截图", L"任意界面按下即开始框选", cfg.hotkey_snip);
+        hotkeyRow(L"录屏", L"任意界面按下即开始框选", cfg.hotkey_record);
+        hotkeyRow(L"暂停 / 继续", L"录制过程中生效", cfg.hotkey_pause);
+        hotkeyRow(L"停止", L"录制过程中生效", cfg.hotkey_stop);
         // 真实注册结果：多少条成功、哪些被占用
         auto hotkeyHint = ui::Caption(L"");
         hotkeyHint.Margin({ 0, ui::theme::space_8, 0, 0 });

@@ -45,9 +45,10 @@ struct OnboardingStep
 // 关掉窗口后，改过的设置已经写盘。
 inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nullptr)
 {
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
 
     auto root = ui::ctl::Grid();
+    root.RequestedTheme(appearance::element_theme());
     root.Background(ui::Brush(c.window_bg));
 
     // 行：标题栏 44 / 内容 * / 底栏 60
@@ -112,7 +113,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     // ---- 标题栏 ----
     auto tb = MakeTitleBar(
         i18n::t(L"欢迎使用"), L"\uE946", c.text_primary,
-        ui::theme::rgb(0x3A, 0x3A, 0x3A), ui::theme::rgb(0xC4, 0x2B, 0x1C),
+        c.control_bg_hover, ui::theme::rgb(0xC4, 0x2B, 0x1C),
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -266,7 +267,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     ui2->fg2 = c.text_secondary;
 
     // 把步骤渲染到界面
-    auto render = [ui2]()
+    auto render = [ui2, c]()
     {
         int i = *ui2->index;
         if (i < 0) { i = 0; }
@@ -279,7 +280,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
             auto& item = (*ui2->rail)[k];
             if (static_cast<int>(k) == i)
             {
-                item.Background(ui::Brush(ui::theme::rgb(0x3A, 0x3A, 0x3A)));
+                item.Background(ui::Brush(c.control_bg_hover));
             }
             else
             {
@@ -438,8 +439,8 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
             tb2.ExtendsContentIntoTitleBar(true);
             tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
             tb2.ButtonForegroundColor(c.text_primary);
-            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
-            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.ButtonHoverBackgroundColor(c.control_bg_hover);
+            tb2.ButtonPressedBackgroundColor(c.control_bg_pressed);
             tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
     }

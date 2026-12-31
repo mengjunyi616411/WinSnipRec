@@ -49,6 +49,12 @@ namespace app
 {
 
 inline winrt::Microsoft::UI::Xaml::Window g_window{ nullptr };
+// 主窗口被重建时通知宿主（shell.cpp 里的 App 成员持有窗口）
+inline std::function<void(winrt::Microsoft::UI::Xaml::Window const&)> g_main_window_holder_changed;
+// 重建主窗口时临时跳过「关闭 = 最小化到托盘」的拦截
+inline bool g_rebuilding_main = false;
+// 自测用：触发设置窗口里「主题/语言改变」的同一条刷新回调
+inline std::function<void()> g_test_settings_refresh;
 
 namespace detail
 {
@@ -109,12 +115,16 @@ inline void apply_round_corners(winrt::Microsoft::UI::Xaml::Window const& w)
     }
 }
 
+// 切换主题 / 语言后重建整个界面（定义在文件后面）
+inline void RebuildMainWindowForAppearance();
+
 // 弹设置窗口：自绘标题栏 + 圆角，和主窗口同一套视觉
 inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner)
 {
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
 
     auto root = ui::ctl::Grid();
+    root.RequestedTheme(appearance::element_theme());
     root.Background(ui::Brush(c.window_bg));
 
     ui::ctl::RowDefinition r0;
@@ -125,12 +135,12 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
     root.RowDefinitions().Append(r1);
 
     winrt::Microsoft::UI::Xaml::Window w;
-    w.Title(L"设置");
+    w.Title(winrt::hstring(app::i18n::t(L"设置")));
 
     auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);
     auto tb = MakeTitleBar(
         L"设置", L"", c.text_primary,
-        ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
+        c.control_bg_hover, close_hover,
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -138,7 +148,25 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
     ui::ctl::Grid::SetRow(tb.root, 0);
     root.Children().Append(tb.root);
 
-    auto page = MakeSettingsPage();
+    // 主题 / 语言改动后：关掉旧设置窗、重建主界面、再开新设置窗。
+    // 用 DispatcherQueue 延迟到本次 SelectionChanged 返回之后，
+    // 避免在事件处理中断掉自己的控件树。
+    auto weak_window = winrt::make_weak(w);
+    auto dq = w.DispatcherQueue();
+    std::function<void()> on_refresh = [weak_window, dq]
+    {
+        dq.TryEnqueue([weak_window]
+        {
+            if (auto old = weak_window.get())
+            {
+                if (auto aw = old.AppWindow()) { aw.Destroy(); }
+            }
+            RebuildMainWindowForAppearance();
+            if (g_window) { open_settings_window(g_window); }
+        });
+    };
+    g_test_settings_refresh = on_refresh;
+    auto page = MakeSettingsPage(on_refresh);
     ui::ctl::Grid::SetRow(page, 1);
     root.Children().Append(page);
 
@@ -152,8 +180,8 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
             tb2.ExtendsContentIntoTitleBar(true);
             tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
             tb2.ButtonForegroundColor(c.text_primary);
-            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
-            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.ButtonHoverBackgroundColor(c.control_bg_hover);
+            tb2.ButtonPressedBackgroundColor(c.control_bg_pressed);
             tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
     }
@@ -175,14 +203,71 @@ inline std::wstring shape_label(std::wstring const& s)
     return L"矩形";
 }
 
+// 'Win+Shift+R' -> '{win} + Shift + R'，Windows 键显示成四格 logo
+inline std::wstring hotkey_display(std::wstring const& spec)
+{
+    std::wstring out;
+    std::wstring cur;
+    auto flush = [&]
+    {
+        while (!cur.empty() && (cur.front() == L' ' || cur.front() == L'\t'))
+        {
+            cur.erase(cur.begin());
+        }
+        while (!cur.empty() && (cur.back() == L' ' || cur.back() == L'\t'))
+        {
+            cur.pop_back();
+        }
+        if (cur.empty()) { return; }
+        std::wstring lower;
+        for (wchar_t ch : cur) { lower += static_cast<wchar_t>(towlower(ch)); }
+        std::wstring shown = cur;
+        if (lower == L"win" || lower == L"windows" || lower == L"super" || lower == L"meta")
+        {
+            shown = L"{win}";
+        }
+        else if (lower == L"ctrl" || lower == L"control") { shown = L"Ctrl"; }
+        else if (lower == L"shift") { shown = L"Shift"; }
+        else if (lower == L"alt") { shown = L"Alt"; }
+        if (!out.empty()) { out += L" + "; }
+        out += shown;
+        cur.clear();
+    };
+    for (wchar_t ch : spec)
+    {
+        if (ch == L'+' || ch == L'-') { flush(); }
+        else { cur += ch; }
+    }
+    flush();
+    return out.empty() ? spec : out;
+}
+
+// 主界面提示：照 Python 版「按 {0} 开始截图」模板，{0} 是热键的显示形式
+inline std::wstring main_hint_text(bool video)
+{
+    auto const& cfg = settings();
+    auto tmpl = i18n::t(video ? L"按 {0} 开始录屏" : L"按 {0} 开始截图");
+    auto key = hotkey_display(video ? cfg.hotkey_record : cfg.hotkey_snip);
+    auto pos = tmpl.find(L"{0}");
+    if (pos != std::wstring::npos)
+    {
+        tmpl.replace(pos, 3, key);
+    }
+    else
+    {
+        tmpl += L" " + key;
+    }
+    return tmpl;
+}
+
 inline void CreateMainWindowImpl()
 {
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
     auto fg1 = ui::Brush(c.text_primary);
     auto fg2 = ui::Brush(c.text_secondary);
     auto accent = ui::Brush(c.accent);
     auto windowBg = ui::Brush(c.window_bg);
-    auto hoverBg = ui::Brush(ui::theme::rgb(0x3A, 0x3A, 0x3A));
+    auto hoverBg = ui::Brush(c.control_bg_hover);
 
     auto st = std::make_shared<MainState>();
     st->mode = settings().last_mode == L"video" ? L"video" : L"camera";
@@ -190,6 +275,7 @@ inline void CreateMainWindowImpl()
 
     // ============ 根：标题栏 / 命令栏 / 提示区 ============
     auto root = ui::ctl::Grid();
+    root.RequestedTheme(appearance::element_theme());
     root.Background(windowBg);
 
     ui::xaml::GridLength autoL{ 0, ui::xaml::GridUnitType::Auto };
@@ -205,7 +291,7 @@ inline void CreateMainWindowImpl()
     auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);   // Windows 的关闭按钮红
     auto tb = MakeTitleBar(
         app::i18n::t(L"截图工具").c_str(), L"\uE722", c.text_primary,
-        ui::theme::rgb(0x3A, 0x3A, 0x3A), close_hover,
+        c.control_bg_hover, close_hover,
         [st] {
             // 最小化：托盘最小化开着就隐藏，否则正常最小化
             if (auto w = st->window)
@@ -279,16 +365,13 @@ inline void CreateMainWindowImpl()
         settings().last_mode = st->mode;
         settings().save();
         // 更新提示（走 HotkeyHint 的 Fluent content transition）
-        auto& cfg0 = settings();
         if (st->mode == L"video")
         {
-            st->hint.set_hint(L"按下 {win} " + cfg0.hotkey_record + L" 开始录屏",
-                              L"也可以点「新建」后框选区域");
+            st->hint.set_hint(main_hint_text(true), L"");
         }
         else
         {
-            st->hint.set_hint(L"按下 {win} " + cfg0.hotkey_snip + L" 开始截图",
-                              L"也可以点「新建」后框选区域");
+            st->hint.set_hint(main_hint_text(false), L"");
         }
     };
 
@@ -316,11 +399,12 @@ inline void CreateMainWindowImpl()
 
         auto menu = FluentMenu::Make(
             std::move(entries),
-            ui::theme::rgb(0x2C, 0x2C, 0x2C),
+            c.flyout_bg,
             c.text_primary,
-            ui::theme::rgb(0x6E, 0x6E, 0x6E),
+            c.text_disabled,
             c.accent,
-            ui::theme::rgb(0xFF, 0xFF, 0xFF),
+            appearance::is_dark() ? ui::theme::rgb(0xFF, 0xFF, 0xFF)
+                                  : ui::theme::rgb(0x00, 0x00, 0x00),
             c.separator,
             [layer]
             {
@@ -524,7 +608,7 @@ inline void CreateMainWindowImpl()
         st->mode == L"video" ? 1 : 0,
         icons::shape(st->shape, 18, c.text_primary),
         icons::mic(/*muted=*/!settings().mic_enabled, 18, c.text_primary),
-        c.text_primary, c.text_secondary, c.accent, ui::theme::rgb(0x3A, 0x3A, 0x3A),
+        c.text_primary, c.text_secondary, c.accent, c.control_bg_hover,
         on_new, mode_changed, on_shape, on_audio, on_more);
     st->segmented = cmd.segmented;
     st->shape_button = cmd.shape_button;
@@ -542,11 +626,7 @@ inline void CreateMainWindowImpl()
 
     auto& cfg1 = settings();
     st->hint = HotkeyHint::Make(
-        (st->mode == L"video"
-             ? app::i18n::t(L"按下 {win} ") + cfg1.hotkey_record + app::i18n::t(L" 开始录屏")
-             : app::i18n::t(L"按下 {win} ") + cfg1.hotkey_snip
-      + app::i18n::t(L" 开始截图")),
-        app::i18n::t(L"也可以点「新建」后框选区域").c_str(),
+        main_hint_text(st->mode == L"video"), L"",
         c.text_primary, c.text_secondary, c.accent, cfg1.animations);
 
     content.Children().Append(st->hint.root());
@@ -578,7 +658,7 @@ inline void CreateMainWindowImpl()
         ui::ctl::Grid::SetRowSpan(host, 3);
         root.Children().Append(host);
 
-        auto reveal = RevealOverlay::Make(host, /*dark=*/true);
+        auto reveal = RevealOverlay::Make(host, /*dark=*/appearance::is_dark());
         if (reveal.enabled())
         {
             auto rv = std::make_shared<RevealOverlay>(reveal);
@@ -671,8 +751,8 @@ inline void CreateMainWindowImpl()
             // 在深色窗口上会露出一块白底 —— 必须调色，否则右上角很突兀。
             tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
             tb2.ButtonForegroundColor(c.text_primary);
-            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
-            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.ButtonHoverBackgroundColor(c.control_bg_hover);
+            tb2.ButtonPressedBackgroundColor(c.control_bg_pressed);
             tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
         window.SetTitleBar(tb.drag_area);
@@ -681,7 +761,7 @@ inline void CreateMainWindowImpl()
         aw.Closing([](winrt::Microsoft::UI::Windowing::AppWindow const& sender,
                       winrt::Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
         {
-            if (!settings().minimize_to_tray)
+            if (g_rebuilding_main || !settings().minimize_to_tray)
             {
                 return;
             }
@@ -693,7 +773,18 @@ inline void CreateMainWindowImpl()
     }
 
     st->window = window;
+    g_window = window;
+    state::main_window = window;
+    if (g_main_window_holder_changed) { g_main_window_holder_changed(window); }
     window.Activate();
+
+    // 热键 / 托盘只注册一次；切换主题或语言会重建窗口，但不再重复注册。
+    static bool system_started = false;
+    if (system_started)
+    {
+        return;
+    }
+    system_started = true;
 
     // ============ 全局热键 ============
     static HotkeyManager hotkeys;
@@ -756,6 +847,23 @@ inline void CreateMainWindowImpl()
         swprintf_s(title, L"热键只注册上 %d/%d", state::hotkey_ok, state::hotkey_total);
         tray.notify(title, detail + L" 被其它程序占用，可在设置里改键位");
     }
+}
+
+// 重建主窗口：主题 / 语言切换后调用。
+// 热键和托盘已经由 system_started 保护，不会重复注册；
+// 窗口对象通过 g_main_window_holder_changed 交回 App 持有。
+inline void RebuildMainWindowForAppearance()
+{
+    auto old = g_window;
+    g_rebuilding_main = true;
+    g_window = nullptr;
+    state::main_window = nullptr;
+    if (old)
+    {
+        if (auto aw = old.AppWindow()) { aw.Destroy(); }
+    }
+    CreateMainWindowImpl();
+    g_rebuilding_main = false;
 }
 
 }  // namespace detail

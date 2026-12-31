@@ -101,10 +101,47 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App>
                 app::settings().language.c_str(), app::i18n::language().c_str());
         fflush(stdout);
 
+        // 主窗口被主题 / 语言切换重建时，由回调把新窗口交回 App 持有
+        app::g_main_window_holder_changed = [this](
+            winrt::Microsoft::UI::Xaml::Window const& w)
+        {
+            m_window = w;
+        };
         app::CreateMainWindow();
         // 关键：窗口必须由 App 成员持有。只放全局 inline 变量时，
         // 15 秒左右 GC 会连窗口一起回收（现象：窗口自己消失，退出码为空）。
         m_window = app::LastWindow();
+
+        // 自测：打开设置窗口（用于检查浅色 / 翻译 / 搜索布局）
+        if (wcsstr(::GetCommandLineW(), L"--settings-test") != nullptr)
+        {
+            printf("[shell] 弹出设置窗口（测试）\n");
+            fflush(stdout);
+            app::detail::open_settings_window(app::g_window);
+        }
+
+        // 自测：在设置窗口里切换主题 + 语言后重建界面的路径
+        if (wcsstr(::GetCommandLineW(), L"--refresh-test") != nullptr)
+        {
+            printf("[shell] 触发主题/语言刷新（测试）\n");
+            fflush(stdout);
+            auto& cfg = app::settings();
+            cfg.theme = (cfg.theme == L"light") ? L"dark" : L"light";
+            cfg.language = L"en";
+            cfg.save();
+            app::i18n::set_language(cfg.language);
+            app::detail::open_settings_window(app::g_window);
+            // 走设置页里「语言/主题改变」的同一条 DispatcherQueue 回调
+            if (app::g_test_settings_refresh)
+            {
+                auto fn = app::g_test_settings_refresh;
+                app::g_test_settings_refresh = nullptr;
+                fn();
+            }
+            wprintf(L"[shell] 刷新后 theme=%ls lang=%ls\n",
+                    cfg.theme.c_str(), app::i18n::language().c_str());
+            fflush(stdout);
+        }
 
     // 引导窗口必须在 XAML 框架起来之后（也就是这里）才能建，
     // 所以 --onboarding-test 在这里处理，而不是 main() 开头。

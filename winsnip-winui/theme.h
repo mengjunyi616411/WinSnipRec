@@ -47,6 +47,15 @@ struct Colors
     winrt::Windows::UI::Color text_secondary;
     winrt::Windows::UI::Color separator;
     winrt::Windows::UI::Color accent;
+    // 控件 / 飞出菜单的配色（照 winsnip/theme.py 的 LIGHT / DARK 调色板）
+    winrt::Windows::UI::Color control_bg;
+    winrt::Windows::UI::Color control_bg_hover;
+    winrt::Windows::UI::Color control_bg_pressed;
+    winrt::Windows::UI::Color control_border;
+    winrt::Windows::UI::Color text_disabled;
+    winrt::Windows::UI::Color danger;
+    winrt::Windows::UI::Color flyout_bg;
+    winrt::Windows::UI::Color flyout_border;
 };
 
 inline winrt::Windows::UI::Color rgb(unsigned char r, unsigned char g, unsigned char b,
@@ -63,8 +72,16 @@ inline Colors light()
         rgb(0xFF, 0xFF, 0xFF),
         rgb(0x1A, 0x1A, 0x1B),
         rgb(0x5D, 0x5D, 0x5D),
-        rgb(0xE5, 0xE5, 0xE5),
+        rgb(0xDC, 0xE1, 0xE5),
         rgb(0x00, 0x67, 0xC0),
+        rgb(0xFF, 0xFF, 0xFF),
+        rgb(0xF5, 0xF5, 0xF5),
+        rgb(0xEF, 0xEF, 0xEF),
+        rgb(0xE1, 0xE6, 0xEA),
+        rgb(0x9A, 0x9A, 0x9A),
+        rgb(0xC4, 0x2B, 0x1C),
+        rgb(0xF9, 0xF9, 0xF9),
+        rgb(0xE1, 0xE6, 0xEA),
     };
 }
 
@@ -76,8 +93,16 @@ inline Colors dark()
         rgb(0x2D, 0x2D, 0x2D),
         rgb(0xFF, 0xFF, 0xFF),
         rgb(0xC8, 0xC8, 0xC8),
-        rgb(0x3D, 0x3D, 0x3D),
+        rgb(0x3A, 0x3A, 0x3A),
         rgb(0x60, 0xCD, 0xFF),
+        rgb(0x2D, 0x2D, 0x2D),
+        rgb(0x33, 0x33, 0x33),
+        rgb(0x3A, 0x3A, 0x3A),
+        rgb(0x3D, 0x3D, 0x3D),
+        rgb(0x78, 0x78, 0x78),
+        rgb(0xFF, 0x99, 0xA4),
+        rgb(0x2C, 0x2C, 0x2C),
+        rgb(0x3D, 0x3D, 0x3D),
     };
 }
 

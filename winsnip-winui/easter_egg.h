@@ -120,7 +120,7 @@ inline bool triggers(std::wstring const& text)
 // 弹彩蛋窗口。pictures 为空时退化成文字彩蛋。
 inline void show_easter_egg()
 {
-    auto c = ui::theme::dark();
+    auto c = appearance::colors();
 
     auto dir = detail::egg_dir();
     auto pictures = detail::egg_pictures(dir);
@@ -132,6 +132,7 @@ inline void show_easter_egg()
     // ---- 卡片（360 宽；有图时高一点）----
     // 原版是 360×650 固定尺寸，图片按 300×470 上限缩放。
     auto root = ui::ctl::Grid();
+    root.RequestedTheme(appearance::element_theme());
     root.Background(ui::Brush(c.window_bg));
     root.MinWidth(360);
 
@@ -149,7 +150,7 @@ inline void show_easter_egg()
     // 标题栏（这版不画 caption 按钮，用系统的）
     auto tb = MakeTitleBar(
         i18n::t(L"彩蛋"), L"\uE946", c.text_primary,
-        ui::theme::rgb(0x3A, 0x3A, 0x3A), ui::theme::rgb(0xC4, 0x2B, 0x1C),
+        c.control_bg_hover, ui::theme::rgb(0xC4, 0x2B, 0x1C),
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -211,8 +212,9 @@ inline void show_easter_egg()
         ui::xaml::Input::TappedRoutedEventArgs const&)
     {
         // 弹「你承认啦！」
-        auto c2 = ui::theme::dark();
+        auto c2 = appearance::colors();
         auto root2 = ui::ctl::Grid();
+        root2.RequestedTheme(appearance::element_theme());
         root2.Background(ui::Brush(c2.window_bg));
 
         auto text = ui::Text(i18n::t(L"你承认啦！"), 17, 700);
@@ -302,8 +304,8 @@ inline void show_easter_egg()
             tb2.ExtendsContentIntoTitleBar(true);
             tb2.ButtonBackgroundColor(winrt::Windows::UI::Colors::Transparent());
             tb2.ButtonForegroundColor(c.text_primary);
-            tb2.ButtonHoverBackgroundColor(ui::theme::rgb(0x3A, 0x3A, 0x3A));
-            tb2.ButtonPressedBackgroundColor(ui::theme::rgb(0x2A, 0x2A, 0x2A));
+            tb2.ButtonHoverBackgroundColor(c.control_bg_hover);
+            tb2.ButtonPressedBackgroundColor(c.control_bg_pressed);
             tb2.BackgroundColor(winrt::Windows::UI::Colors::Transparent());
         }
     }
