@@ -56,6 +56,8 @@ struct Colors
     winrt::Windows::UI::Color danger;
     winrt::Windows::UI::Color flyout_bg;
     winrt::Windows::UI::Color flyout_border;
+    winrt::Windows::UI::Color toggle_track;
+    winrt::Windows::UI::Color toggle_selected;
 };
 
 inline winrt::Windows::UI::Color rgb(unsigned char r, unsigned char g, unsigned char b,
@@ -82,6 +84,8 @@ inline Colors light()
         rgb(0xC4, 0x2B, 0x1C),
         rgb(0xF9, 0xF9, 0xF9),
         rgb(0xE1, 0xE6, 0xEA),
+        rgb(0xE7, 0xED, 0xF2),
+        rgb(0xFF, 0xFF, 0xFF),
     };
 }
 
@@ -103,6 +107,8 @@ inline Colors dark()
         rgb(0xFF, 0x99, 0xA4),
         rgb(0x2C, 0x2C, 0x2C),
         rgb(0x3D, 0x3D, 0x3D),
+        rgb(0x2A, 0x2A, 0x2A),
+        rgb(0x3B, 0x3B, 0x3B),
     };
 }
 

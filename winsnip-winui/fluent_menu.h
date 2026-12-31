@@ -17,8 +17,12 @@
 
 #include <functional>
 #include <memory>
+#include <chrono>
 #include <string>
 #include <vector>
+
+#include <winrt/Microsoft.UI.Composition.h>
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 
 #include "ui.h"
 
@@ -46,6 +50,24 @@ public:
         ui::ctl::StackPanel items{ nullptr };
         std::vector<MenuEntry> entries;
         std::shared_ptr<bool> closed = std::make_shared<bool>(false);
+
+        // 打开动画：淡入 + 从下方 8px 上移，180ms
+        ui::xaml::Media::TranslateTransform shift{ nullptr };
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer timer{ nullptr };
+        int elapsed_ms = 0;
+        bool animating = false;
+
+        // 关闭时断开循环引用：行 / 遮罩的事件闭包持有 State，
+        // State 又持有 items / panel（面板是行的祖先）。不清理的话每次
+        // 开关菜单都会把整棵菜单树留在内存里。
+        void dismiss()
+        {
+            animating = false;
+            if (timer) { timer.Stop(); }
+            items = nullptr;
+            panel = nullptr;
+            shift = nullptr;
+        }
     };
 
     // 构建。overlay 要加到窗口根 Grid 的最上层（跨所有行）。
@@ -73,6 +95,7 @@ public:
         {
             *st->closed = true;
             if (on_close) { on_close(); }
+            st->dismiss();
         });
 
         // ---- 菜单面板 ----
@@ -85,6 +108,12 @@ public:
         // 面板本身吃掉点击，否则点菜单会穿透到遮罩把菜单关掉
         panel.Tapped([](winrt::Windows::Foundation::IInspectable const&,
                         ui::xaml::Input::TappedRoutedEventArgs const&) {});
+        auto shift = ui::xaml::Media::TranslateTransform();
+        shift.Y(8.0);
+        panel.RenderTransform(shift);
+        panel.Opacity(0.0);
+        st->shift = shift;
+        st->panel = panel;   // place_at 靠它做打开动画 / 无动画时恢复 Opacity
 
         auto items = ui::ctl::StackPanel();
         items.Spacing(0);
@@ -133,7 +162,18 @@ public:
             content.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
             content.HorizontalAlignment(ui::xaml::HorizontalAlignment::Stretch);
             content.VerticalAlignment(ui::xaml::VerticalAlignment::Stretch);
-            inner.Child(content);
+            // 悬停层单独放在内容下面，只动画它的 Opacity，不碰命中测试
+            // 也不改内层背景（之前改 Background 触发过 PointerExited 死循环）。
+            auto hover_layer = ui::ctl::Border();
+            hover_layer.CornerRadius({ 5, 5, 5, 5 });
+            hover_layer.Background(ui::Brush(winrt::Windows::UI::Color{ 13,
+                hover_bg.R, hover_bg.G, hover_bg.B }));
+            hover_layer.Opacity(0.0);
+            hover_layer.IsHitTestVisible(false);
+            auto layers = ui::ctl::Grid();
+            layers.Children().Append(hover_layer);
+            layers.Children().Append(content);
+            inner.Child(layers);
 
             ui::ctl::ColumnDefinition c0;   // 竖条 4 + 间隔
             c0.Width(ui::xaml::GridLength{ 18, ui::xaml::GridUnitType::Pixel });
@@ -202,20 +242,27 @@ public:
             // 悬停 / 点击
             if (entry.enabled)
             {
-                // 悬停是 5% 的叠色；hover_bg 只给基色（深色主题用白，浅色用黑）
-                auto hover = winrt::Windows::UI::Color{
-                    13,
-                    hover_bg.R, hover_bg.G, hover_bg.B };
-                auto base_bg = inner.Background();
-                row.PointerEntered([inner, hover](winrt::Windows::Foundation::IInspectable const&,
-                                                  ui::xaml::Input::PointerRoutedEventArgs const&)
+                // 悬停淡入 100ms / 淡出 140ms
+                auto hover_visual = winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview
+                                        ::GetElementVisual(hover_layer);
+                auto compositor = hover_visual.Compositor();
+                auto animate_hover = [hover_visual, compositor](float target, int ms)
                 {
-                    inner.Background(ui::Brush(hover));
-                });
-                row.PointerExited([inner, base_bg](winrt::Windows::Foundation::IInspectable const&,
+                    auto anim = compositor.CreateScalarKeyFrameAnimation();
+                    anim.InsertKeyFrame(1.0f, target);
+                    anim.Duration(winrt::Windows::Foundation::TimeSpan{
+                        std::chrono::milliseconds{ ms } });
+                    hover_visual.StartAnimation(L"Opacity", anim);
+                };
+                row.PointerEntered([animate_hover](winrt::Windows::Foundation::IInspectable const&,
                                                    ui::xaml::Input::PointerRoutedEventArgs const&)
                 {
-                    inner.Background(base_bg);
+                    animate_hover(1.0f, 100);
+                });
+                row.PointerExited([animate_hover](winrt::Windows::Foundation::IInspectable const&,
+                                                  ui::xaml::Input::PointerRoutedEventArgs const&)
+                {
+                    animate_hover(0.0f, 140);
                 });
                 auto act = entry.on_activate;
                 row.Tapped([st, act, on_close](winrt::Windows::Foundation::IInspectable const&,
@@ -224,6 +271,7 @@ public:
                     *st->closed = true;
                     if (on_close) { on_close(); }
                     if (act) { act(); }
+                    st->dismiss();
                 });
             }
 
@@ -231,6 +279,38 @@ public:
         }
 
         overlay.Children().Append(panel);
+
+        // ---- 打开动画定时器（weak_ptr，无环）----
+        st->timer = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread().CreateTimer();
+        st->timer.Interval(winrt::Windows::Foundation::TimeSpan{ std::chrono::milliseconds{ 16 } });
+        std::weak_ptr<State> weak = st;
+        st->timer.Tick([weak](winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer const& timer,
+                              winrt::Windows::Foundation::IInspectable const&)
+        {
+            auto s = weak.lock();
+            if (!s)
+            {
+                timer.Stop();
+                return;
+            }
+            if (!s->animating)
+            {
+                timer.Stop();
+                return;
+            }
+            s->elapsed_ms += 16;
+            double t = static_cast<double>(s->elapsed_ms) / 180.0;
+            if (t > 1.0) { t = 1.0; }
+            double f = 1.0 - t;
+            double e = 1.0 - f * f * f;   // decelerate
+            if (s->panel) { s->panel.Opacity(e); }
+            if (s->shift) { s->shift.Y(8.0 * (1.0 - e)); }
+            if (t >= 1.0)
+            {
+                s->animating = false;
+                timer.Stop();
+            }
+        });
 
         FluentMenu m;
         m.state_ = st;
@@ -279,6 +359,24 @@ public:
         if (y < 8) { y = 8; }
 
         panel_.Margin({ x, y, 0, 0 });
+        // 打开动画
+        if (state_->animating) { state_->timer.Stop(); }
+        if (state_->panel && state_->shift)
+        {
+            if (app::settings().animations)
+            {
+                state_->elapsed_ms = 0;
+                state_->animating = true;
+                state_->panel.Opacity(0.0);
+                state_->shift.Y(8.0);
+                state_->timer.Start();
+            }
+            else
+            {
+                state_->panel.Opacity(1.0);
+                state_->shift.Y(0.0);
+            }
+        }
     }
 
     void hide() { overlay_ = nullptr; }

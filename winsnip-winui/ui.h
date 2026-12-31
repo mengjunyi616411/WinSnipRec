@@ -58,6 +58,91 @@ inline media::SolidColorBrush Brush(winrt::Windows::UI::Color c)
     return media::SolidColorBrush{ c };
 }
 
+// 颜色混合：t=0 为 a，t=1 为 b（保留 a 的 alpha）
+inline winrt::Windows::UI::Color MixColor(winrt::Windows::UI::Color a,
+                                          winrt::Windows::UI::Color b, double t)
+{
+    auto mix = [t](unsigned char x, unsigned char y)
+    {
+        return static_cast<unsigned char>(x + (y - x) * t + 0.5);
+    };
+    return winrt::Windows::UI::Color{ a.A, mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B) };
+}
+
+// 给自绘 Border 按钮加悬停 / 按下反馈。
+// 注意：三个画刷都在这里预先建好，事件里只做赋值，不新建画刷；
+// 处理器也不捕获控件本身，避免「控件 -> 处理器 -> 控件」循环引用。
+inline void AttachHoverPress(ctl::Border const& b,
+                             winrt::Windows::UI::Color normal,
+                             winrt::Windows::UI::Color hover,
+                             winrt::Windows::UI::Color pressed)
+{
+    struct State
+    {
+        media::SolidColorBrush normal{ nullptr };
+        media::SolidColorBrush hover{ nullptr };
+        media::SolidColorBrush pressed{ nullptr };
+        bool hovering = false;
+        bool pressing = false;
+    };
+    auto st = std::make_shared<State>();
+    st->normal = Brush(normal);
+    st->hover = Brush(hover);
+    st->pressed = Brush(pressed);
+    b.Background(st->normal);
+
+    auto apply = [](State& s, ctl::Border const& border)
+    {
+        border.Background(s.pressing ? s.pressed : (s.hovering ? s.hover : s.normal));
+    };
+    b.PointerEntered([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                 xaml::Input::PointerRoutedEventArgs const&)
+    {
+        st->hovering = true;
+        if (auto border = sender.try_as<ctl::Border>()) { apply(*st, border); }
+    });
+    b.PointerExited([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                xaml::Input::PointerRoutedEventArgs const&)
+    {
+        st->hovering = false;
+        st->pressing = false;
+        if (auto border = sender.try_as<ctl::Border>()) { apply(*st, border); }
+    });
+    b.PointerPressed([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                 xaml::Input::PointerRoutedEventArgs const& e)
+    {
+        st->pressing = true;
+        if (auto border = sender.try_as<ctl::Border>())
+        {
+            border.CapturePointer(e.Pointer());
+            apply(*st, border);
+        }
+    });
+    b.PointerReleased([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                  xaml::Input::PointerRoutedEventArgs const& e)
+    {
+        st->pressing = false;
+        if (auto border = sender.try_as<ctl::Border>())
+        {
+            border.ReleasePointerCapture(e.Pointer());
+            apply(*st, border);
+        }
+    });
+    b.PointerCaptureLost([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                     xaml::Input::PointerRoutedEventArgs const&)
+    {
+        st->pressing = false;
+        if (auto border = sender.try_as<ctl::Border>()) { apply(*st, border); }
+    });
+    b.PointerCanceled([st, apply](winrt::Windows::Foundation::IInspectable const& sender,
+                                  xaml::Input::PointerRoutedEventArgs const&)
+    {
+        st->hovering = false;
+        st->pressing = false;
+        if (auto border = sender.try_as<ctl::Border>()) { apply(*st, border); }
+    });
+}
+
 // 取一个"悬停色"：给的色有效就用它，否则在当前底色上提亮一点
 inline media::SolidColorBrush Brightness(winrt::Windows::UI::Color wanted,
                                          media::Brush const& current,
@@ -250,12 +335,22 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
                               winrt::Windows::UI::Color fg_color = {})
 {
     auto ac = app::appearance::colors();
+    bool use_accent = accent && accent_color.A != 0;
+    winrt::Windows::UI::Color base = use_accent ? accent_color
+        : (normal_bg.A != 0 ? normal_bg : winrt::Windows::UI::Colors::Transparent());
+    winrt::Windows::UI::Color hover = use_accent
+        ? MixColor(accent_color, winrt::Windows::UI::Colors::White(), 0.12)
+        : (hover_bg.A != 0 ? hover_bg : ac.control_bg_hover);
+    winrt::Windows::UI::Color pressed = use_accent
+        ? MixColor(accent_color, winrt::Windows::UI::Colors::Black(), 0.15)
+        : (normal_bg.A != 0 ? MixColor(normal_bg, winrt::Windows::UI::Colors::Black(), 0.08)
+                            : ac.control_bg_pressed);
     auto txt = Text(label, theme::font_body, 400);
     if (fg_color.A != 0)
     {
         txt.Foreground(Brush(fg_color));
     }
-    else if (!accent)
+    else if (!use_accent)
     {
         txt.Foreground(Brush(ac.text_primary));
     }
@@ -270,22 +365,16 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
     b.Padding({ theme::space_12, 0, theme::space_12, 0 });
     b.CornerRadius({ theme::radius_control, theme::radius_control,
                      theme::radius_control, theme::radius_control });
-    b.Background(Brush(normal_bg.A != 0 ? normal_bg
-                                        : winrt::Windows::UI::Colors::Transparent()));
     b.BorderThickness({ 1, 1, 1, 1 });
     b.BorderBrush(Brush(ac.control_border));
 
-    if (accent && accent_color.A != 0)
+    if (use_accent)
     {
-        b.Background(Brush(accent_color));
         b.BorderBrush(Brush(accent_color));
         txt.Foreground(Brush(winrt::Windows::UI::Colors::White()));
     }
 
-    // 注意：这里原来注册了 PointerEntered/PointerExited 来改 Background 做悬停高亮，
-    // 但那会让命中测试失效 -> 触发 PointerExited -> 恢复背景 -> 又触发 PointerEntered，
-    // 形成死循环，每次循环新建画刷，内存 20 秒内从 63 MB 涨到 289 MB 后 0xC0000005 崩。
-    // 悬停效果以后用 VisualStateManager 或 PointerMoved 节流来实现。
+    AttachHoverPress(b, base, hover, pressed);
     return b;
 }
 

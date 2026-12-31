@@ -57,7 +57,8 @@ inline ui::ctl::Border MakeIconButton(ui::xaml::UIElement icon_element,
     b.Width(width);
     b.Height(height);
     b.CornerRadius({ 4, 4, 4, 4 });
-    b.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
+    ui::AttachHoverPress(b, winrt::Windows::UI::Colors::Transparent(), hover_bg,
+                         ui::MixColor(hover_bg, winrt::Windows::UI::Colors::Black(), 0.12));
     b.Tapped([on_click](winrt::Windows::Foundation::IInspectable const&,
                         ui::xaml::Input::TappedRoutedEventArgs const&)
     {
@@ -97,7 +98,8 @@ inline ui::ctl::Border MakeNewButton(std::wstring_view label,
     b.Child(row);
     b.Height(36);
     b.CornerRadius({ 4, 4, 4, 4 });
-    b.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
+    ui::AttachHoverPress(b, winrt::Windows::UI::Colors::Transparent(), hover_bg,
+                         ui::MixColor(hover_bg, winrt::Windows::UI::Colors::Black(), 0.12));
     b.Tapped([on_click](winrt::Windows::Foundation::IInspectable const&,
                         ui::xaml::Input::TappedRoutedEventArgs const&)
     {
@@ -145,8 +147,10 @@ inline CommandBar MakeCommandBar(int mode,          // 0 = 截图, 1 = 录屏
 
     row.Children().Append(detail::MakeNewButton(L"新建", fg, accent, hover_bg, on_new));
 
+    auto ac = app::appearance::colors();
     cb.segmented = Segmented::Make({ L"截图", L"录屏" }, mode, 48, 36,
-                                   accent, fg_secondary, on_mode);
+                                   accent, fg_secondary,
+                                   ac.toggle_track, ac.toggle_selected, on_mode);
     row.Children().Append(cb.segmented.root());
 
     cb.shape_button = detail::MakeIconButton(shape_icon, 64, 36, true,
