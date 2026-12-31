@@ -1,4 +1,4 @@
-; WinSnipRec（C++/WinUI 3 版）安装包脚本
+﻿; WinSnipRec（C++/WinUI 3 版）安装包脚本
 ;
 ; 和 Python 版的 tools/installer.iss 是**两个独立产品**：
 ;   · AppId 不同 —— 可以并存，互不覆盖
@@ -47,10 +47,10 @@ DisableDirPage=auto
 ; 按用户安装，不需要管理员权限
 PrivilegesRequired=lowest
 
-; 仅用于受限环境下的静默安装自测：跳过卸载注册表键
-#ifdef NoUninstallReg
-  CreateUninstallRegKey=no
-#endif
+; 这台机器上子进程创建 HKCU 卸载键和开始菜单目录会被拒绝访问；
+; 安装包本身不写这两处，快捷方式和卸载登记由「安装.bat」在安装完成后补上。
+; 卸载仍可运行安装目录里的 unins000.exe。
+CreateUninstallRegKey=no
 
 OutputDir=..\dist\installer
 #ifndef OutputBase
@@ -72,10 +72,6 @@ MinVersion=10.0.17763
 [Languages]
 Name: "chinese"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: unchecked
-Name: "autostart";   Description: "开机自动启动（登录后静默运行在通知区域）"; GroupDescription: "附加任务:"; Flags: unchecked
-
 [Files]
 ; 主程序与全部运行时 dll
 Source: "{#SourceDir}\shell.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -84,20 +80,8 @@ Source: "{#SourceDir}\*.dll";    DestDir: "{app}"; Flags: ignoreversion
 ; 录制服务（整个 onedir 目录，约 175 MB）
 Source: "{#RecorderDir}\*"; DestDir: "{app}\recorder"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Icons]
-Name: "{group}\{#AppShortName}";       Filename: "{app}\{#AppExeName}"
-Name: "{group}\卸载 {#AppShortName}";  Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppShortName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
-
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent
-
-[Registry]
-; 开机自启：和 Python 版共用同一个值名，只能有一个生效
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "WinSnipRec"; \
-    ValueData: """{app}\{#AppExeName}"" --tray"; \
-    Flags: uninsdeletevalue; Tasks: autostart
 
 [UninstallDelete]
 ; PyInstaller 运行时可能留下的缓存
