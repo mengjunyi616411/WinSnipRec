@@ -19,6 +19,7 @@
 // XamlControlsResources（见 docs/winui3-gotchas.md）。
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -102,6 +103,9 @@ private:
         winrt::Windows::UI::Color fg_secondary{};
         winrt::Windows::UI::Color accent{};
         bool motion = true;
+        // 持久定时器放在 State 里，Tick 只捕获 weak_ptr，避免回调内自持有导致的崩溃
+        winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer timer{ nullptr };
+        double elapsed = 0.0;
     };
 
     // 把 "按下 {win} 开始截图" 拆成 [文本][logo][文本]
@@ -213,6 +217,51 @@ private:
         }
     }
 
+    // 把目标文本写进已存在的行：形状相同就原地改 TextBlock.Text，
+    // 形状不同才重建（例如热键从带 Win logo 变成不带）。
+    static void replace_lines(std::shared_ptr<State> st,
+                              std::vector<State::Line> const& next)
+    {
+        bool same_shape = (next.size() == st->current.size());
+        if (same_shape)
+        {
+            for (size_t li = 0; li < next.size() && same_shape; ++li)
+            {
+                if (next[li].size() != st->current[li].size()) { same_shape = false; break; }
+                for (size_t pi = 0; pi < next[li].size(); ++pi)
+                {
+                    if (next[li][pi].first != st->current[li][pi].first)
+                    {
+                        same_shape = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if (same_shape)
+        {
+            for (size_t li = 0; li < next.size(); ++li)
+            {
+                size_t ti = 0;
+                for (auto const& piece : next[li])
+                {
+                    if (piece.first) { continue; }
+                    if (li < st->views.size() && ti < st->views[li].texts.size())
+                    {
+                        st->views[li].texts[ti].Text(winrt::hstring(piece.second));
+                    }
+                    ++ti;
+                }
+            }
+            st->current = next;
+        }
+        else
+        {
+            rebuild(st, next);
+            st->current = next;
+        }
+    }
+
 public:
     // 构建。primary / secondary 里可以用 {win} 表示 Windows logo。
     static HotkeyHint Make(std::wstring primary,
@@ -254,12 +303,10 @@ public:
 
     ui::ctl::StackPanel root() const { return root_; }
 
-    // 换提示。直接替换文本，不做 content transition。
-    //
-    // 原来的 300ms DispatcherQueueTimer 动画会在切换模式约 13 秒后
-    // 0xC0000005 崩溃（已验证关闭动画后不崩），行为类似计时器回调里
-    // 失去有效的对象引用。为保证稳定，这里改成同步重建文本。
-    // 之后可以用 Composition 动画或持有生命周期的定时器重新实现。
+    // 换提示。300ms 的 Fluent content transition：
+    //   前 38%：旧文字淡出 + 上移 6px
+    //   后 62%：新文字淡入 + 从 +8px 落回
+    // 定时器放在 State 里，Tick 只捕获 weak_ptr，避免回调对象自持有。
     void set_hint(std::wstring primary, std::wstring secondary, bool animate = true)
     {
         auto st = state_;
@@ -267,54 +314,75 @@ public:
         {
             return;
         }
-        (void)animate;
         auto next = std::vector<State::Line>{ parse_line(primary), parse_line(secondary) };
-        if (next == st->current)
+        st->primary = primary;
+        st->secondary = secondary;
+
+        auto const& cfg = settings();
+        bool want_anim = animate && st->motion && cfg.animations;
+
+        if (!want_anim || st->current.empty())
+        {
+            if (st->timer) { st->timer.Stop(); }
+            st->animating = false;
+            st->pending.clear();
+            st->t = 1.0;
+            if (next != st->current)
+            {
+                replace_lines(st, next);
+            }
+            st->root.Opacity(1.0);
+            if (st->shift) { st->shift.Y(0.0); }
+            return;
+        }
+
+        if (next == st->current && !st->animating)
         {
             return;
         }
-        st->primary = primary;
-        st->secondary = secondary;
-        st->animating = false;
-        st->pending.clear();
-        st->t = 1.0;
-        // 结构一致时只改 TextBlock.Text；绝不新建/销毁 XAML 元素。
-        bool same_shape = (next.size() == st->current.size());
-        if (same_shape)
+
+        st->pending = next;
+        st->animating = true;
+        st->t = 0.0;
+        st->elapsed = 0.0;
+        apply_phase(st);
+
+        if (!st->timer)
         {
-            for (size_t li = 0; li < next.size() && same_shape; ++li)
+            auto timer = winrt::Microsoft::UI::Dispatching::DispatcherQueue
+                             ::GetForCurrentThread()
+                             .CreateTimer();
+            timer.Interval(winrt::Windows::Foundation::TimeSpan{
+                std::chrono::milliseconds{ 16 } });
+            std::weak_ptr<State> weak = st;
+            timer.Tick([weak](auto const&, auto const&)
             {
-                if (next[li].size() != st->current[li].size()) { same_shape = false; break; }
-                for (size_t pi = 0; pi < next[li].size(); ++pi)
+                auto s = weak.lock();
+                if (!s || !s->timer) { return; }
+                s->elapsed += 16.0;
+                double t = s->elapsed / 300.0;
+                if (t > 1.0) { t = 1.0; }
+                s->t = t;
+                if (!s->pending.empty() && t >= 0.38)
                 {
-                    if (next[li][pi].first != st->current[li][pi].first) { same_shape = false; break; }
+                    auto target = s->pending;
+                    s->pending.clear();
+                    replace_lines(s, target);
                 }
-            }
-        }
-        if (same_shape)
-        {
-            for (size_t li = 0; li < next.size(); ++li)
-            {
-                size_t ti = 0;
-                for (auto const& piece : next[li])
+                apply_phase(s);
+                if (t >= 1.0)
                 {
-                    if (piece.first) { continue; }   // logo
-                    if (li < st->views.size() && ti < st->views[li].texts.size())
-                    {
-                        st->views[li].texts[ti].Text(winrt::hstring(piece.second));
-                    }
-                    ++ti;
+                    s->animating = false;
+                    s->t = 1.0;
+                    s->root.Opacity(1.0);
+                    if (s->shift) { s->shift.Y(0.0); }
+                    s->timer.Stop();
                 }
-            }
-            st->current = next;
+            });
+            st->timer = timer;
         }
-        else
-        {
-            // 热键从「带 Win」切到「不带 Win」（或反之）时结构不同。
-            // 为避开 WinUI 的延迟崩溃，这里保留旧布局，等重启后按新结构重建。
-        }
-        st->root.Opacity(1.0);
-        if (st->shift) { st->shift.Y(0.0); }
+        st->timer.Stop();
+        st->timer.Start();
     }
 
 private:
