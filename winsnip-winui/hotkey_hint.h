@@ -236,6 +236,7 @@ public:
         box.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
 
         st->lineBox = box;
+        st->root = box;
 
         // 位移用 TranslateTransform
         auto shift = ui::xaml::Media::TranslateTransform();
