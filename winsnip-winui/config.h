@@ -65,31 +65,101 @@ inline std::vector<std::string> const& setting_keys()
 // ---------------------------------------------------------------------------
 // 路径
 // ---------------------------------------------------------------------------
+// 目录是否真的能创建文件。注意：只看 ACL 不够 ——
+// 这台机器上 shell.exe 对 %APPDATA% 有 FullControl 却依然
+// CreateFileW err=5，所以必须实际探测写入。
+inline bool probe_writable_dir(std::wstring const& path)
+{
+    ::SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
+    wchar_t probe[MAX_PATH]{};
+    swprintf_s(probe, L"%ls\\.winsniprec_write_%lu_%lu.tmp",
+               path.c_str(), ::GetCurrentProcessId(), ::GetTickCount());
+    HANDLE f = ::CreateFileW(probe, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+    ::CloseHandle(f);
+    ::DeleteFileW(probe);
+    return true;
+}
+
 inline std::wstring app_data_dir()
 {
+    // 1) 显式指定的目录（便携版启动.bat / 自测用）—— 尊重调用者，不再探测
     wchar_t buf[MAX_PATH]{};
     DWORD n = ::GetEnvironmentVariableW(L"WINSNIPREC_HOME", buf, MAX_PATH);
-    std::wstring path;
     if (n > 0 && n < MAX_PATH)
     {
-        path = buf;
+        std::wstring path = buf;
+        ::SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
+        return path;
     }
-    else
+
+    // 2) 解析一次并缓存：%APPDATA%\WinSnipRec 优先；
+    //    写不了就回退到 exe 目录的 cfg\，再不行到 %LOCALAPPDATA%。
+    static std::wstring chosen = []() -> std::wstring
     {
         wchar_t roaming[MAX_PATH]{};
+        std::wstring preferred;
         if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, roaming)))
         {
-            path = std::wstring(roaming) + L"\\WinSnipRec";
+            preferred = std::wstring(roaming) + L"\\WinSnipRec";
         }
         else
         {
             wchar_t profile[MAX_PATH]{};
             ::GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
-            path = std::wstring(profile) + L"\\AppData\\Roaming\\WinSnipRec";
+            preferred = std::wstring(profile) + L"\\AppData\\Roaming\\WinSnipRec";
         }
-    }
-    ::SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
-    return path;
+
+        if (probe_writable_dir(preferred))
+        {
+            return preferred;
+        }
+
+        std::wstring exeDir;
+        wchar_t exe[MAX_PATH]{};
+        if (::GetModuleFileNameW(nullptr, exe, MAX_PATH) > 0)
+        {
+            exeDir = exe;
+            auto slash = exeDir.find_last_of(L'\\');
+            if (slash != std::wstring::npos) { exeDir = exeDir.substr(0, slash); }
+        }
+
+        std::wstring local;
+        wchar_t localApp[MAX_PATH]{};
+        if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localApp)))
+        {
+            local = std::wstring(localApp) + L"\\WinSnipRec-WinUI\\cfg";
+        }
+
+        std::wstring candidates[2];
+        if (!exeDir.empty()) { candidates[0] = exeDir + L"\\cfg"; }
+        candidates[1] = local;
+
+        for (auto const& cand : candidates)
+        {
+            if (cand.empty()) { continue; }
+            if (probe_writable_dir(cand))
+            {
+                // 第一次回退时把已有的 settings.json 搬过来，不丢用户配置
+                auto oldFile = preferred + L"\\settings.json";
+                auto newFile = cand + L"\\settings.json";
+                if (::GetFileAttributesW(newFile.c_str()) == INVALID_FILE_ATTRIBUTES
+                    && ::GetFileAttributesW(oldFile.c_str()) != INVALID_FILE_ATTRIBUTES)
+                {
+                    ::CopyFileW(oldFile.c_str(), newFile.c_str(), TRUE);
+                }
+                return cand;
+            }
+        }
+
+        // 都不行就仍返回首选目录（保存时会弹失败提示）
+        return preferred;
+    }();
+    return chosen;
 }
 
 inline std::wstring settings_path()

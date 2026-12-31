@@ -47,6 +47,11 @@ DisableDirPage=auto
 ; 按用户安装，不需要管理员权限
 PrivilegesRequired=lowest
 
+; 仅用于受限环境下的静默安装自测：跳过卸载注册表键
+#ifdef NoUninstallReg
+  CreateUninstallRegKey=no
+#endif
+
 OutputDir=..\dist\installer
 #ifndef OutputBase
   #define OutputBase "WinSnipRec-WinUI-Setup-" + AppVersion
@@ -98,17 +103,3 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
 ; PyInstaller 运行时可能留下的缓存
 Type: filesandordirs; Name: "{app}\recorder"
 Type: filesandordirs; Name: "{app}"
-
-[Code]
-// 安装前检查：shell.exe 必须在源目录里，否则说明没先编译
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-  if not FileExists(ExpandConstant('{#SourceDir}\shell.exe')) then
-  begin
-    MsgBox('找不到 shell.exe。' + #13#10 +
-           '请先运行 winsnip-winui\build.bat shell.cpp 编译主程序。',
-           mbError, MB_OK);
-    Result := False;
-  end;
-end;
