@@ -48,6 +48,11 @@ inline ctl::TextBlock Text(std::wstring_view s, double size = theme::font_body,
     t.Text(winrt::hstring(app::i18n::t(std::wstring(s))));
     t.FontSize(size);
     t.FontWeight(winrt::Windows::UI::Text::FontWeight{ static_cast<uint16_t>(weight) });
+    // Windows 10 风格用经典 Segoe UI（Win11 默认是 Segoe UI Variable）
+    if (app::appearance::is_win10())
+    {
+        t.FontFamily(media::FontFamily{ L"Segoe UI, Microsoft YaHei UI" });
+    }
     // TextWrapping 属于 Microsoft::UI::Xaml 命名空间，不是 Controls
     t.TextWrapping(xaml::TextWrapping::Wrap);
     return t;
@@ -258,8 +263,8 @@ inline ctl::Border Card(xaml::UIElement const& content,
                         media::Brush const& border)
 {
     ctl::Border b;
-    b.CornerRadius({ theme::radius_flyout, theme::radius_flyout,
-                     theme::radius_flyout, theme::radius_flyout });
+    const double radius = app::appearance::radius_flyout();
+    b.CornerRadius({ radius, radius, radius, radius });
     b.Background(bg);
     b.BorderBrush(border);
     b.BorderThickness({ 1, 1, 1, 1 });
@@ -363,8 +368,8 @@ inline ctl::Border MakeButton(std::wstring_view label, bool accent = false,
     b.Height(theme::control_height);
     b.MinWidth(88);
     b.Padding({ theme::space_12, 0, theme::space_12, 0 });
-    b.CornerRadius({ theme::radius_control, theme::radius_control,
-                     theme::radius_control, theme::radius_control });
+    const double radius = app::appearance::radius_control();
+    b.CornerRadius({ radius, radius, radius, radius });
     b.BorderThickness({ 1, 1, 1, 1 });
     b.BorderBrush(Brush(ac.control_border));
 

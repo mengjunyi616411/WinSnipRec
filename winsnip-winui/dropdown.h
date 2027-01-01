@@ -126,7 +126,8 @@ public:
         auto trigger = ctl::Border();
         trigger.Width(width);
         trigger.Height(height);
-        trigger.CornerRadius({ 4, 4, 4, 4 });
+        const double rControl = app::appearance::radius_control();
+        trigger.CornerRadius({ rControl, rControl, rControl, rControl });
         trigger.BorderThickness({ 1, 1, 1, 1 });
         trigger.BorderBrush(Brush(c.control_border));
         trigger.Child(grid);
@@ -198,6 +199,7 @@ public:
         st->host.layer.Children().Clear();
 
         auto c = app::appearance::colors();
+        const bool win10_style = app::appearance::is_win10();
         std::weak_ptr<State> weak = st;
 
         // ---- 全窗口透明遮罩：点外面关闭 ----
@@ -221,7 +223,8 @@ public:
         auto panel = ctl::Border();
         panel.Width(w);
         panel.Height(h);
-        panel.CornerRadius({ 6, 6, 6, 6 });
+        const double rPanel = win10_style ? 4.0 : 6.0;
+        panel.CornerRadius({ rPanel, rPanel, rPanel, rPanel });
         panel.Background(Brush(c.flyout_bg));
         panel.BorderBrush(Brush(c.flyout_border));
         panel.BorderThickness({ 1, 1, 1, 1 });
@@ -251,10 +254,11 @@ public:
             auto row = ctl::Border();
             row.Height(kItemHeight);
             row.Margin({ 4, 0, 4, 0 });
-            row.CornerRadius({ 4, 4, 4, 4 });
+            const double rItem = app::appearance::radius_control();
+            row.CornerRadius({ rItem, rItem, rItem, rItem });
             row.Padding({ 8, 0, 8, 0 });
 
-            auto tx = Text(st->labels[i], 14, isSel ? 600 : 400);
+            auto tx = Text(st->labels[i], 14, (isSel && !win10_style) ? 600 : 400);
             tx.Foreground(Brush(c.text_primary));
             tx.VerticalAlignment(xaml::VerticalAlignment::Center);
             tx.TextWrapping(xaml::TextWrapping::NoWrap);
@@ -284,13 +288,14 @@ public:
             }
             row.Child(line);
 
-            winrt::Windows::UI::Color normal = isSel
+            // Win10：实心菜单，选中只靠勾选标记，没有强调色底
+            winrt::Windows::UI::Color normal = (isSel && !win10_style)
                 ? MixColor(c.flyout_bg, c.accent, 0.14)
                 : winrt::Windows::UI::Colors::Transparent();
-            winrt::Windows::UI::Color hover = isSel
+            winrt::Windows::UI::Color hover = (isSel && !win10_style)
                 ? MixColor(c.flyout_bg, c.accent, 0.24)
                 : c.control_bg_hover;
-            winrt::Windows::UI::Color pressed = isSel
+            winrt::Windows::UI::Color pressed = (isSel && !win10_style)
                 ? MixColor(c.flyout_bg, c.accent, 0.32)
                 : c.control_bg_pressed;
             AttachHoverPress(row, normal, hover, pressed);

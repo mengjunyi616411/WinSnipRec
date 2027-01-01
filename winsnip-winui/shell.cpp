@@ -314,6 +314,15 @@ int main()
         return 0;
     }
 
+    if (wcsstr(::GetCommandLineW(), L"--countdown-test") != nullptr)
+    {
+        // 只弹倒计时卡片几秒，用于核对浅色 / 深色主题下的配色
+        printf("== countdown test ==\n");
+        app::run_countdown(cap::Rect{ 760, 400, 400, 300 }, 4);
+        printf("== done ==\n");
+        return 0;
+    }
+
     if (wcsstr(::GetCommandLineW(), L"--i18n-test") != nullptr)
     {
         printf("== i18n test ==\n");

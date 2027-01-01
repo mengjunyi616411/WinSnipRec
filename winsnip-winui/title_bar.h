@@ -155,6 +155,21 @@ inline TitleBarResult MakeTitleBar(std::wstring_view title,
     ui::ctl::Grid::SetColumn(right, 1);
     bar.Children().Append(right);
 
+    // Windows 10 风格：标题栏底下有一条细分隔线（Win11 是融为一体的）
+    if (appearance::is_win10())
+    {
+        auto line = ui::ctl::Border();
+        line.Height(1);
+        line.Background(ui::Brush(appearance::is_dark()
+            ? winrt::Windows::UI::Color{ 20, 255, 255, 255 }
+            : winrt::Windows::UI::Color{ 26, 0, 0, 0 }));
+        line.VerticalAlignment(ui::xaml::VerticalAlignment::Bottom);
+        line.HorizontalAlignment(ui::xaml::HorizontalAlignment::Stretch);
+        line.IsHitTestVisible(false);
+        ui::ctl::Grid::SetColumnSpan(line, 2);
+        bar.Children().Append(line);
+    }
+
     out.root = bar;
     return out;
 }

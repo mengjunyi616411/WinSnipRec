@@ -16,6 +16,7 @@
 #include <string>
 
 #include "capture.h"
+#include "appearance.h"
 #include "theme.h"
 
 namespace app
@@ -74,9 +75,10 @@ inline LRESULT CALLBACK countdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         ::GetClientRect(hwnd, &rc);
         int w = rc.right - rc.left;
         int h = rc.bottom - rc.top;
+        const auto oc = app::appearance::overlay_colors();
 
-        // 圆形深色底（对应 Python 版那张带 80% 压暗的卡片）
-        HBRUSH bg = ::CreateSolidBrush(RGB(32, 32, 32));
+        // 圆形底（跟随当前明暗主题；对应 Python 版那张 80% 压暗的卡片）
+        HBRUSH bg = ::CreateSolidBrush(oc.countdown_bg);
         HBRUSH oldBrush = static_cast<HBRUSH>(::SelectObject(dc, bg));
         HPEN oldPen = static_cast<HPEN>(::SelectObject(dc, ::GetStockObject(NULL_PEN)));
         ::Ellipse(dc, 0, 0, w, h);
@@ -95,7 +97,7 @@ inline LRESULT CALLBACK countdown_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         wchar_t text[16]{};
         swprintf_s(text, L"%d", st ? (st->value > 0 ? st->value : 0) : 0);
         ::SetBkMode(dc, TRANSPARENT);
-        ::SetTextColor(dc, RGB(255, 255, 255));
+        ::SetTextColor(dc, oc.text);
         ::DrawTextW(dc, text, -1, &rc,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 

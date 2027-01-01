@@ -23,6 +23,7 @@
 #include "popup_menu.h"
 #include "title_bar.h"
 #include "ui.h"
+#include "window_style.h"
 
 namespace app
 {
@@ -150,7 +151,7 @@ inline void show_easter_egg()
     // 标题栏（这版不画 caption 按钮，用系统的）
     auto tb = MakeTitleBar(
         i18n::t(L"彩蛋"), L"\uE946", c.text_primary,
-        c.control_bg_hover, ui::theme::rgb(0xC4, 0x2B, 0x1C),
+        c.control_bg_hover, appearance::caption_close_hover(),
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -310,6 +311,7 @@ inline void show_easter_egg()
         }
     }
     w.SetTitleBar(tb.drag_area);
+    apply_round_corners(w);
     w.Activate();
 
     static std::vector<winrt::Microsoft::UI::Xaml::Window> keep;

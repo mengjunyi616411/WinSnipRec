@@ -27,6 +27,7 @@
 #include "startup.h"
 #include "title_bar.h"
 #include "ui.h"
+#include "window_style.h"
 
 namespace app
 {
@@ -119,7 +120,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     // ---- 标题栏 ----
     auto tb = MakeTitleBar(
         i18n::t(L"欢迎使用"), L"\uE946", c.text_primary,
-        c.control_bg_hover, ui::theme::rgb(0xC4, 0x2B, 0x1C),
+        c.control_bg_hover, appearance::caption_close_hover(),
         [&w] { if (auto aw = w.AppWindow()) { ::ShowWindow(hwnd_of(w), SW_MINIMIZE); } },
         [] {},
         [&w] { if (auto aw = w.AppWindow()) { aw.Destroy(); } },
@@ -145,7 +146,8 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     for (size_t i = 0; i < steps.size(); ++i)
     {
         auto item = ui::ctl::Border();
-        item.CornerRadius({ 4, 4, 4, 4 });
+        const double itemRadius = appearance::radius_control();
+        item.CornerRadius({ itemRadius, itemRadius, itemRadius, itemRadius });
         item.Padding({ 10, 8, 10, 8 });
         item.Background(ui::Brush(winrt::Windows::UI::Colors::Transparent()));
 
@@ -439,6 +441,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         }
     }
     w.SetTitleBar(tb.drag_area);
+    apply_round_corners(w);
     w.Activate();
 
 

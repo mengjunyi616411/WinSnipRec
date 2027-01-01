@@ -48,6 +48,7 @@
 #include "ui.h"
 #include "vector_icons.h"
 #include "ui_state.h"
+#include "window_style.h"
 
 namespace app
 {
@@ -110,31 +111,6 @@ inline std::wstring_view audio_glyph(bool mic_on, bool loop_on)
     return L"\uE720";
 }
 
-// 给窗口加 DWM 圆角（Win11 的 Fluent 圆角）
-inline void apply_round_corners(winrt::Microsoft::UI::Xaml::Window const& w)
-{
-    HWND hwnd = hwnd_of(w);
-    if (!hwnd)
-    {
-        return;
-    }
-    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
-    constexpr DWORD kCornerPreference = 33;
-    constexpr int kRound = 2;
-    int value = kRound;
-    auto dwm = ::LoadLibraryW(L"dwmapi.dll");
-    if (!dwm)
-    {
-        return;
-    }
-    using PfnSet = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
-    auto fn = reinterpret_cast<PfnSet>(::GetProcAddress(dwm, "DwmSetWindowAttribute"));
-    if (fn)
-    {
-        fn(hwnd, kCornerPreference, &value, sizeof(value));
-    }
-}
-
 // 切换主题 / 语言后重建整个界面（定义在文件后面）
 inline void RebuildMainWindowForAppearance();
 
@@ -157,7 +133,7 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
     winrt::Microsoft::UI::Xaml::Window w;
     w.Title(winrt::hstring(app::i18n::t(L"设置")));
 
-    auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);
+    auto close_hover = appearance::caption_close_hover();
     auto tb = MakeTitleBar(
         L"设置", L"", c.text_primary,
         c.control_bg_hover, close_hover,
@@ -376,7 +352,7 @@ inline void CreateMainWindowImpl()
     root.RowDefinitions().Append(r2);
 
     // ---- 标题栏 ----
-    auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);   // Windows 的关闭按钮红
+    auto close_hover = appearance::caption_close_hover();   // Windows 的关闭按钮红
     auto tb = MakeTitleBar(
         app::i18n::t(L"截图工具").c_str(), L"\uE722", c.text_primary,
         c.control_bg_hover, close_hover,
@@ -865,6 +841,7 @@ inline void CreateMainWindowImpl()
     g_window = window;
     state::main_window = window;
     if (g_main_window_holder_changed) { g_main_window_holder_changed(window); }
+    apply_round_corners(window);
     window.Activate();
 
     // 热键 / 托盘只注册一次；切换主题或语言会重建窗口，但不再重复注册。

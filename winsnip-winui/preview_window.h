@@ -22,6 +22,7 @@
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 
 #include "ui.h"
+#include "window_style.h"
 
 namespace app
 {
@@ -50,7 +51,7 @@ inline void show_preview_window(std::wstring const& path,
     w.Title(L"截图工具");
 
     // ---- 标题栏 ----
-    auto close_hover = ui::theme::rgb(0xC4, 0x2B, 0x1C);
+    auto close_hover = appearance::caption_close_hover();
     auto tb = MakeTitleBar(
         L"截图工具", L"\uE722", c.text_primary,
         c.control_bg_hover, close_hover,
@@ -201,6 +202,7 @@ inline void show_preview_window(std::wstring const& path,
         }
     }
     w.SetTitleBar(tb.drag_area);
+    apply_round_corners(w);
     w.Activate();
 
     // 保持引用，否则窗口建完就被回收

@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "appearance.h"
+
 namespace app
 {
 
@@ -52,9 +54,10 @@ inline LRESULT CALLBACK toast_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HDC dc = ::BeginPaint(hwnd, &ps);
         RECT rc{};
         ::GetClientRect(hwnd, &rc);
+        const auto oc = app::appearance::overlay_colors();
 
         // 圆角深色底
-        HBRUSH bg = st && st->bg ? st->bg : ::CreateSolidBrush(RGB(45, 45, 45));
+        HBRUSH bg = st && st->bg ? st->bg : ::CreateSolidBrush(oc.toast_bg);
         HPEN oldPen = static_cast<HPEN>(::SelectObject(dc, ::GetStockObject(NULL_PEN)));
         HBRUSH oldBr = static_cast<HBRUSH>(::SelectObject(dc, bg));
         ::RoundRect(dc, 0, 0, rc.right, rc.bottom, 8, 8);
@@ -75,7 +78,7 @@ inline LRESULT CALLBACK toast_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 L"Segoe Fluent Icons");
             HFONT oldF = static_cast<HFONT>(::SelectObject(dc, iconFont));
             ::SetBkMode(dc, TRANSPARENT);
-            ::SetTextColor(dc, RGB(96, 205, 255));
+            ::SetTextColor(dc, oc.accent);
             RECT ir{ 14, 14, 14 + 24, 14 + 24 };
             ::DrawTextW(dc, st->glyph.c_str(), -1, &ir,
                         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -95,7 +98,7 @@ inline LRESULT CALLBACK toast_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                                     L"Microsoft YaHei UI");
             HFONT oldF = static_cast<HFONT>(::SelectObject(dc, f));
             ::SetBkMode(dc, TRANSPARENT);
-            ::SetTextColor(dc, RGB(255, 255, 255));
+            ::SetTextColor(dc, oc.text);
             RECT tr{ textX, 14, textX + textW, 40 };
             ::DrawTextW(dc, st->title.c_str(), -1, &tr,
                         DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -112,7 +115,7 @@ inline LRESULT CALLBACK toast_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                                     L"Microsoft YaHei UI");
             HFONT oldF = static_cast<HFONT>(::SelectObject(dc, f));
             ::SetBkMode(dc, TRANSPARENT);
-            ::SetTextColor(dc, RGB(180, 180, 180));
+            ::SetTextColor(dc, oc.text_secondary);
             RECT mr{ textX, 38, textX + textW, rc.bottom - 12 };
             ::DrawTextW(dc, st->message.c_str(), -1, &mr,
                         DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -200,7 +203,7 @@ inline void show_toast(std::wstring const& title,
     st->title = title;
     st->message = message;
     st->glyph = glyph;
-    st->bg = ::CreateSolidBrush(RGB(45, 45, 45));
+    st->bg = ::CreateSolidBrush(app::appearance::overlay_colors().toast_bg);
 
     // 屏幕右下角，距边 24px，多个 Toast 往上叠
     static int stack = 0;

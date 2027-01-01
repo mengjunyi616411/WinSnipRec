@@ -154,10 +154,13 @@ public:
         st->on_change = std::move(on_change);
 
         // ---- 轨道（圆角底）----
+        const bool win10_style = appearance::is_win10();
+        const double rControl = appearance::radius_control();
+        const double rPill = rControl > 1.0 ? rControl - 1.0 : 0.0;
         auto track = ui::ctl::Border();
         track.Width(item_width * static_cast<double>(labels.size()));
         track.Height(height);
-        track.CornerRadius({ 4, 4, 4, 4 });
+        track.CornerRadius({ rControl, rControl, rControl, rControl });
         track.Background(ui::Brush(track_color));
         st->root = track;
 
@@ -195,7 +198,7 @@ public:
             pill.Height(height - 2.0);
             pill.HorizontalAlignment(ui::xaml::HorizontalAlignment::Center);
             pill.VerticalAlignment(ui::xaml::VerticalAlignment::Center);
-            pill.CornerRadius({ 3, 3, 3, 3 });
+            pill.CornerRadius({ rPill, rPill, rPill, rPill });
             pill.Background(ui::Brush(selected_color));
             pill.Opacity(static_cast<int>(i) == current ? 1.0 : 0.0);
             pill.IsHitTestVisible(false);
@@ -209,7 +212,7 @@ public:
             auto border = ui::ctl::Border();
             border.Width(item_width);
             border.Height(height);
-            border.CornerRadius({ 4, 4, 4, 4 });
+            border.CornerRadius({ rControl, rControl, rControl, rControl });
             border.Child(cell);
             ui::AttachHoverPress(border, winrt::Windows::UI::Colors::Transparent(),
                                  hover_tint, pressed_tint);
@@ -231,6 +234,8 @@ public:
         underline.VerticalAlignment(ui::xaml::VerticalAlignment::Top);
         underline.Margin({ 0, height - 4.0, 0, 0 });
         underline.IsHitTestVisible(false);
+        // Windows 10 的截图工具没有这条蓝条，只靠选中块和文字颜色区分
+        if (win10_style) { underline.Visibility(ui::xaml::Visibility::Collapsed); }
         auto shift = ui::xaml::Media::TranslateTransform();
         underline.RenderTransform(shift);
         host.Children().Append(underline);

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "capture.h"
+#include "appearance.h"
 
 namespace app
 {
@@ -80,7 +81,7 @@ public:
         st->mic_on = mic_on;
         st->sound_on = sound_on;
         st->cb = std::move(cb);
-        st->bgBrush = ::CreateSolidBrush(RGB(32, 32, 32));
+        st->bgBrush = ::CreateSolidBrush(app::appearance::overlay_colors().bar_bg);
         state_ = st;
 
         // 宽：预备模式 6 个部件，录制模式 8 个
@@ -269,6 +270,8 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HDC dc = ::BeginPaint(hwnd, &ps);
         RECT rc{};
         ::GetClientRect(hwnd, &rc);
+        const auto oc = app::appearance::overlay_colors();
+        const int btnRadius = app::appearance::is_win10() ? 2 : 4;
 
         // 背景
         ::FillRect(dc, &rc, st && st->bgBrush ? st->bgBrush
@@ -281,8 +284,7 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (st && !st->preview)
         {
             RECT dot{ x, cy - 5, x + 10, cy + 5 };
-            fill_round(dc, dot,
-                       st->pulse ? RGB(232, 17, 35) : RGB(140, 12, 24), 10);
+            fill_round(dc, dot, st->pulse ? oc.dot : oc.dot_dim, 10);
             st->rPause = { x + 16, 10, x + 16 + 40, 46 };
             x += 16;
         }
@@ -292,8 +294,8 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT btn{ x, 10, x + 76, 46 };
             if (st && st->preview)
             {
-                fill_round(dc, btn, RGB(0, 95, 184), 4);
-                draw_icon(dc, btn, L"\uE768", RGB(255, 255, 255), 14);   // Play
+                fill_round(dc, btn, oc.accent, btnRadius);
+                draw_icon(dc, btn, L"\uE768", oc.accent_fg, 14);   // Play
                 st->rMain = btn;
                 x += 80;
             }
@@ -320,7 +322,7 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                                         L"Segoe UI");
                 HFONT old = static_cast<HFONT>(::SelectObject(dc, f));
                 ::SetBkMode(dc, TRANSPARENT);
-                ::SetTextColor(dc, RGB(255, 255, 255));
+                ::SetTextColor(dc, oc.text);
                 ::DrawTextW(dc, text, -1, &tr,
                             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 ::SelectObject(dc, old);
@@ -335,12 +337,12 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             RECT pb{ x, 10, x + 40, 46 };
             if (st->paused)
             {
-                fill_round(dc, pb, RGB(0, 95, 184), 4);
-                draw_icon(dc, pb, L"\uE768", RGB(255, 255, 255));   // Play
+                fill_round(dc, pb, oc.accent, btnRadius);
+                draw_icon(dc, pb, L"\uE768", oc.accent_fg);   // Play
             }
             else
             {
-                draw_icon(dc, pb, L"\uE769", RGB(255, 255, 255));   // Pause
+                draw_icon(dc, pb, L"\uE769", oc.text);   // Pause
             }
             st->rPause = pb;
             x += 40;
@@ -351,11 +353,11 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             RECT mb{ x, 10, x + 40, 46 };
             draw_icon(dc, mb, st->mic_on ? L"\uE720" : L"\uE720",
-                      st->mic_on ? RGB(255, 255, 255) : RGB(150, 150, 150));
+                      st->mic_on ? oc.text : oc.text_disabled);
             if (!st->mic_on)
             {
                 // 斜杠表示关
-                HPEN pen = ::CreatePen(PS_SOLID, 1, RGB(150, 150, 150));
+                HPEN pen = ::CreatePen(PS_SOLID, 1, oc.text_disabled);
                 HPEN oldPen = static_cast<HPEN>(::SelectObject(dc, pen));
                 ::MoveToEx(dc, mb.left + 12, mb.top + 12, nullptr);
                 ::LineTo(dc, mb.right - 12, mb.bottom - 12);
@@ -368,14 +370,14 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             // ---- 系统声音 ----
             RECT sb{ x, 10, x + 40, 46 };
             draw_icon(dc, sb, st->sound_on ? L"\uE767" : L"\uE74F",
-                      st->sound_on ? RGB(255, 255, 255) : RGB(150, 150, 150));
+                      st->sound_on ? oc.text : oc.text_disabled);
             st->rSound = sb;
             x += 40;
         }
 
         // ---- 分隔线 ----
         {
-            HPEN pen = ::CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
+            HPEN pen = ::CreatePen(PS_SOLID, 1, oc.separator);
             HPEN oldPen = static_cast<HPEN>(::SelectObject(dc, pen));
             ::MoveToEx(dc, x + 4, 17, nullptr);
             ::LineTo(dc, x + 4, 39);
@@ -388,7 +390,7 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (st)
         {
             RECT cb{ x, 10, x + 40, 46 };
-            draw_icon(dc, cb, L"\uE711", RGB(255, 255, 255));   // Cancel
+            draw_icon(dc, cb, L"\uE711", oc.text);   // Cancel
             st->rDiscard = cb;
             x += 40;
         }
@@ -397,8 +399,8 @@ inline LRESULT CALLBACK bar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (st && !st->preview)
         {
             RECT btn{ x, 10, x + 76, 46 };
-            fill_round(dc, btn, RGB(196, 43, 28), 4);
-            draw_icon(dc, btn, L"\uE71A", RGB(255, 255, 255), 14);   // Stop
+            fill_round(dc, btn, oc.danger, btnRadius);
+            draw_icon(dc, btn, L"\uE71A", oc.danger_fg, 14);   // Stop
             st->rMain = btn;
         }
 

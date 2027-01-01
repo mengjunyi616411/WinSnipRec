@@ -56,7 +56,8 @@ inline ui::ctl::Border MakeIconButton(ui::xaml::UIElement icon_element,
     b.Child(row);
     b.Width(width);
     b.Height(height);
-    b.CornerRadius({ 4, 4, 4, 4 });
+    const double corner = app::appearance::radius_control();
+    b.CornerRadius({ corner, corner, corner, corner });
     ui::AttachHoverPress(b, winrt::Windows::UI::Colors::Transparent(), hover_bg,
                          ui::MixColor(hover_bg, winrt::Windows::UI::Colors::Black(), 0.12));
     b.Tapped([on_click](winrt::Windows::Foundation::IInspectable const&,
@@ -97,7 +98,8 @@ inline ui::ctl::Border MakeNewButton(std::wstring_view label,
     auto b = ui::ctl::Border();
     b.Child(row);
     b.Height(36);
-    b.CornerRadius({ 4, 4, 4, 4 });
+    const double corner = app::appearance::radius_control();
+    b.CornerRadius({ corner, corner, corner, corner });
     ui::AttachHoverPress(b, winrt::Windows::UI::Colors::Transparent(), hover_bg,
                          ui::MixColor(hover_bg, winrt::Windows::UI::Colors::Black(), 0.12));
     b.Tapped([on_click](winrt::Windows::Foundation::IInspectable const&,

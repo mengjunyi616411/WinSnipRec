@@ -211,7 +211,8 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
 
         auto searchBox = ui::ctl::Border();
         searchBox.Height(32);
-        searchBox.CornerRadius({ 4, 4, 4, 4 });
+        const double searchRadius = app::appearance::radius_control();
+        searchBox.CornerRadius({ searchRadius, searchRadius, searchRadius, searchRadius });
         searchBox.Background(ui::Brush(c.control_bg));
         searchBox.BorderBrush(ui::Brush(c.control_border));
         searchBox.BorderThickness({ 1, 1, 1, 1 });

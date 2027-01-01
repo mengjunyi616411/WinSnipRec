@@ -82,6 +82,9 @@ public:
     {
         auto st = std::make_shared<State>();
         st->entries = entries;
+        const bool win10_style = app::appearance::is_win10();
+        const double rPanel = app::appearance::radius_flyout();
+        const double rItem = win10_style ? 2.0 : 5.0;
 
         // ---- 遮罩：铺满，点一下就关 ----
         auto overlay = ui::ctl::Grid();
@@ -100,7 +103,7 @@ public:
 
         // ---- 菜单面板 ----
         auto panel = ui::ctl::Border();
-        panel.CornerRadius({ 8, 8, 8, 8 });
+        panel.CornerRadius({ rPanel, rPanel, rPanel, rPanel });
         panel.Background(ui::Brush(panel_bg));
         panel.Padding({ 0, 4, 0, 4 });
         panel.HorizontalAlignment(ui::xaml::HorizontalAlignment::Left);
@@ -142,7 +145,7 @@ public:
             row.Padding({ 4, 1, 4, 1 });   // 对应 adjusted(4, 1, -4, -1)
 
             auto inner = ui::ctl::Border();      // 要圆角，必须是 Border
-            inner.CornerRadius({ 5, 5, 5, 5 });   // 圆角 5
+            inner.CornerRadius({ rItem, rItem, rItem, rItem });
             // checked 项给一层淡淡的底（alpha 0.035）：深色主题叠白，浅色主题叠黑
             bool light_text = fg.R > 127;
             if (entry.checked && entry.enabled)
@@ -165,7 +168,7 @@ public:
             // 悬停层单独放在内容下面，只动画它的 Opacity，不碰命中测试
             // 也不改内层背景（之前改 Background 触发过 PointerExited 死循环）。
             auto hover_layer = ui::ctl::Border();
-            hover_layer.CornerRadius({ 5, 5, 5, 5 });
+            hover_layer.CornerRadius({ rItem, rItem, rItem, rItem });
             hover_layer.Background(ui::Brush(winrt::Windows::UI::Color{ 13,
                 hover_bg.R, hover_bg.G, hover_bg.B }));
             hover_layer.Opacity(0.0);
@@ -176,7 +179,8 @@ public:
             inner.Child(layers);
 
             ui::ctl::ColumnDefinition c0;   // 竖条 4 + 间隔
-            c0.Width(ui::xaml::GridLength{ 18, ui::xaml::GridUnitType::Pixel });
+            // Win10 没有左侧蓝条，也不需要为它留缩进
+            c0.Width(ui::xaml::GridLength{ win10_style ? 8.0 : 18.0, ui::xaml::GridUnitType::Pixel });
             ui::ctl::ColumnDefinition c1;   // 图标
             c1.Width(ui::xaml::GridLength{ 0, ui::xaml::GridUnitType::Auto });
             ui::ctl::ColumnDefinition c2;   // 文字（星号）
@@ -189,7 +193,7 @@ public:
             content.ColumnDefinitions().Append(c3);
 
             // 左侧 accent 竖条（x=6, w=4, 高 min(h*0.45, h-8)）
-            if (entry.checked && entry.enabled)
+            if (entry.checked && entry.enabled && !win10_style)
             {
                 auto bar = ui::shapes::Rectangle();
                 bar.Width(4);
@@ -226,7 +230,7 @@ public:
             content.Children().Append(tx);
 
             // 右侧勾选（单选组不画）
-            if (entry.checked && entry.enabled && !entry.radio)
+            if (entry.checked && entry.enabled && (win10_style || !entry.radio))
             {
                 auto ck = ui::ctl::FontIcon();
                 ck.Glyph(L"\uE73E");   // CheckMark
