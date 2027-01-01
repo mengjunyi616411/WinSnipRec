@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "config.h"
+#include "dropdown.h"
 #include "i18n.h"
 #include "popup_menu.h"
 #include "startup.h"
@@ -61,6 +62,11 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     root.RowDefinitions().Append(r0);
     root.RowDefinitions().Append(r1);
     root.RowDefinitions().Append(r2);
+
+    // 自绘下拉框的浮层容器：铺满窗口、最后加到 root，初始隐藏
+    auto dropdown_layer = ui::ctl::Grid();
+    dropdown_layer.Visibility(ui::xaml::Visibility::Collapsed);
+    ui::DropdownHost dropdown_host{ root, dropdown_layer };
 
     winrt::Microsoft::UI::Xaml::Window w;
     w.Title(winrt::hstring(i18n::t(L"欢迎使用")));
@@ -178,11 +184,13 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     pageDesc.TextWrapping(ui::xaml::TextWrapping::Wrap);
     page.Children().Append(pageDesc);
 
-    auto pageCombo = ui::ctl::ComboBox();
-    pageCombo.Width(240);
-    pageCombo.HorizontalAlignment(ui::xaml::HorizontalAlignment::Left);
-    pageCombo.Margin({ 0, 8, 0, 0 });
-    page.Children().Append(pageCombo);
+    auto selectFn = std::make_shared<std::function<void(int)>>();
+    auto pageCombo = ui::Dropdown::Make({}, 0,
+        [selectFn](int i) { if (*selectFn) { (*selectFn)(i); } },
+        dropdown_host, 240.0, ui::theme::control_height);
+    pageCombo.trigger().HorizontalAlignment(ui::xaml::HorizontalAlignment::Left);
+    pageCombo.trigger().Margin({ 0, 8, 0, 0 });
+    page.Children().Append(pageCombo.trigger());
 
     // 当前步的说明文字（改完立刻反馈）
     auto stepNote = ui::Caption(L"");
@@ -230,6 +238,10 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
     ui::ctl::Grid::SetRow(footer, 2);
     root.Children().Append(footer);
 
+    // 下拉浮层：盖在标题栏 / 内容 / 底栏之上
+    ui::ctl::Grid::SetRowSpan(dropdown_layer, 3);
+    root.Children().Append(dropdown_layer);
+
     // ---- 逻辑 ----
     struct UI
     {
@@ -238,7 +250,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         std::shared_ptr<std::vector<ui::ctl::Border>> rail;
         ui::ctl::TextBlock title;
         ui::ctl::TextBlock desc;
-        ui::ctl::ComboBox combo;
+        ui::Dropdown combo;
         ui::ctl::TextBlock note;
         ui::ctl::Border back;
         ui::ctl::Border next;
@@ -246,10 +258,6 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         ui::ctl::Border skip;
         winrt::Windows::UI::Color accent;
         winrt::Windows::UI::Color fg2;
-        // render() 里设 SelectedIndex 会触发 SelectionChanged，
-        // 不加这个标志会把当前值当成用户选择再写一遍 —— 实测会把
-        // style 从 win11 误写成 win10（下拉项顺序和 settings 值不对应时）。
-        std::shared_ptr<bool> suppress = std::make_shared<bool>(false);
     };
     auto ui2 = std::make_shared<UI>();
     ui2->index = stepIndex;
@@ -291,16 +299,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         ui2->title.Text(winrt::hstring(step.title));
         ui2->desc.Text(winrt::hstring(step.description));
 
-        // 下拉：先清空再填
-        ui2->combo.Items().Clear();
-        for (auto& label : step.labels)
-        {
-            ui2->combo.Items().Append(
-                winrt::box_value(winrt::hstring(label)));
-        }
-
-        // 选中当前值（期间屏蔽 SelectionChanged，否则会把默认索引写进配置）
-        *ui2->suppress = true;
+        // 自绘下拉：重填选项并选中当前值（不会触发 on_change）
         auto& cfg = settings();
         std::wstring current;
         if (step.key == L"style") { current = cfg.style; }
@@ -308,16 +307,16 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         else if (step.key == L"backdrop") { current = cfg.backdrop; }
         else if (step.key == L"reveal_strength") { current = cfg.reveal_strength; }
         else if (step.key == L"language") { current = cfg.language; }
+        int sel = 0;
         for (size_t k = 0; k < step.values.size(); ++k)
         {
             if (step.values[k] == current)
             {
-                ui2->combo.SelectedIndex(static_cast<int>(k));
+                sel = static_cast<int>(k);
                 break;
             }
         }
-
-        *ui2->suppress = false;
+        ui2->combo.set_items(step.labels, sel);
 
         // 按钮可见性：第一步没有「上一步」，最后一步只有「完成」
         bool first = (i == 0);
@@ -331,21 +330,16 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         ui2->note.Text(L"");
     };
 
-    // 下拉变更 -> 立刻写盘并反馈
-    pageCombo.SelectionChanged([ui2](
-        winrt::Windows::Foundation::IInspectable const&,
-        ui::ctl::SelectionChangedEventArgs const&)
+    // 下拉变更 -> 立刻写盘并反馈（回调只拿 weak_ptr，避免 UI -> Dropdown -> 回调 -> UI 成环）
+    *selectFn = [weakUi = std::weak_ptr<UI>(ui2)](int sel)
     {
-        if (*ui2->suppress)
-        {
-            return;   // render() 正在设值，不是用户操作
-        }
+        auto ui2 = weakUi.lock();
+        if (!ui2) { return; }
         int i = *ui2->index;
         if (i < 0 || i >= static_cast<int>(ui2->steps.size()))
         {
             return;
         }
-        int sel = ui2->combo.SelectedIndex();
         if (sel < 0 || sel >= static_cast<int>(ui2->steps[i].values.size()))
         {
             return;
@@ -363,7 +357,7 @@ inline void show_onboarding(winrt::Microsoft::UI::Xaml::Window const& owner = nu
         printf("[onboarding] %ls = %ls\n",
                ui2->steps[i].key.c_str(), value.c_str());
         fflush(stdout);
-    });
+    };
 
     // 导航
     auto go = [render](int delta)

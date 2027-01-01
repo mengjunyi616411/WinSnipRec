@@ -76,6 +76,8 @@ Name: "chinese"; MessagesFile: "compiler:Default.isl"
 ; 主程序与全部运行时 dll
 Source: "{#SourceDir}\shell.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\*.dll";    DestDir: "{app}"; Flags: ignoreversion
+; 界面静态资源（悬停光效噪点贴图等）
+Source: "{#SourceDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; 录制服务（整个 onedir 目录，约 175 MB）
 Source: "{#RecorderDir}\*"; DestDir: "{app}\recorder"; Flags: ignoreversion recursesubdirs createallsubdirs

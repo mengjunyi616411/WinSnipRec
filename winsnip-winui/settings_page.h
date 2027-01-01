@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "config.h"
+#include "dropdown.h"
 #include "input_box.h"
 #include "ui_state.h"
 #include "startup.h"
@@ -48,35 +49,23 @@ inline int index_of(ChoiceMap const& m, std::wstring const& value)
 }
 
 // 一个"下拉框 + 立即写配置"的组合
-inline ui::ctl::ComboBox BindCombo(ChoiceMap const& m, std::wstring& target,
-                                   std::function<void()> after = nullptr)
+inline ui::Dropdown BindCombo(ChoiceMap const& m, std::wstring& target,
+                              ui::DropdownHost host,
+                              std::function<void()> after = nullptr)
 {
-    std::vector<std::wstring_view> labels;
+    std::vector<std::wstring> labels;
     labels.reserve(m.labels.size());
     for (auto const& l : m.labels)
     {
-        labels.push_back(l);
+        labels.push_back(app::i18n::t(l));
     }
     int initial = index_of(m, target);
-    // MakeCombo 收 initializer_list，这里用 vector 版本自己拼
-    auto c = ui::ctl::ComboBox();
-    c.Height(ui::theme::control_height);
-    c.MinWidth(132);
-    for (auto const& l : labels)
-    {
-        c.Items().Append(winrt::box_value(
-            winrt::hstring(app::i18n::t(std::wstring(l)))));
-    }
-    c.SelectedIndex(initial);
     auto values = std::make_shared<std::vector<std::wstring>>(m.values);
     auto* target_ptr = &target;
-    c.SelectionChanged([values, target_ptr, after]
-                       (winrt::Windows::Foundation::IInspectable const& sender,
-                        ui::ctl::SelectionChangedEventArgs const&)
-    {
-        if (auto box = sender.try_as<ui::ctl::ComboBox>())
+    return ui::Dropdown::Make(
+        std::move(labels), initial,
+        [values, target_ptr, after](int i)
         {
-            int i = box.SelectedIndex();
             if (i >= 0 && i < static_cast<int>(values->size()))
             {
                 *target_ptr = (*values)[i];
@@ -87,9 +76,8 @@ inline ui::ctl::ComboBox BindCombo(ChoiceMap const& m, std::wstring& target,
                 }
                 if (after) { after(); }
             }
-        }
-    });
-    return c;
+        },
+        host, 160.0, ui::theme::control_height);
 }
 
 inline ui::ctl::ToggleSwitch BindToggle(bool& target, std::function<void()> after = nullptr)
@@ -108,48 +96,43 @@ inline ui::ctl::ToggleSwitch BindToggle(bool& target, std::function<void()> afte
 }
 
 // 整数下拉（帧率 / 画质 / 倒计时）
-inline ui::ctl::ComboBox BindIntCombo(std::vector<int> const& values,
-                                      std::vector<std::wstring> const& labels,
-                                      int& target,
-                                      std::function<void()> after = nullptr)
+inline ui::Dropdown BindIntCombo(std::vector<int> const& values,
+                                 std::vector<std::wstring> const& labels,
+                                 int& target,
+                                 ui::DropdownHost host,
+                                 std::function<void()> after = nullptr)
 {
-    auto c = ui::ctl::ComboBox();
-    c.Height(ui::theme::control_height);
-    c.MinWidth(132);
+    std::vector<std::wstring> display;
+    display.reserve(labels.size());
     for (auto const& l : labels)
     {
-        c.Items().Append(winrt::box_value(
-            winrt::hstring(app::i18n::t(l))));
+        display.push_back(app::i18n::t(l));
     }
     int initial = 0;
     for (size_t i = 0; i < values.size(); ++i)
     {
         if (values[i] == target) { initial = static_cast<int>(i); break; }
     }
-    c.SelectedIndex(initial);
     auto vals = std::make_shared<std::vector<int>>(values);
     auto* target_ptr = &target;
-    c.SelectionChanged([vals, target_ptr, after]
-                       (winrt::Windows::Foundation::IInspectable const& sender,
-                        ui::ctl::SelectionChangedEventArgs const&)
-    {
-        if (auto box = sender.try_as<ui::ctl::ComboBox>())
+    return ui::Dropdown::Make(
+        std::move(display), initial,
+        [vals, target_ptr, after](int i)
         {
-            int i = box.SelectedIndex();
             if (i >= 0 && i < static_cast<int>(vals->size()))
             {
                 *target_ptr = (*vals)[i];
                 settings().save();
                 if (after) { after(); }
             }
-        }
-    });
-    return c;
+        },
+        host, 160.0, ui::theme::control_height);
 }
 
 }  // namespace detail
 
-inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr)
+inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr,
+                                      ui::DropdownHost dropdown_host = {})
 {
     auto& cfg = settings();
     auto c = appearance::colors();
@@ -276,10 +259,20 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
     hint.Margin({ 0, 0, 0, ui::theme::space_8 });
     root.Children().Append(hint);
 
-    using detail::BindCombo;
     using detail::BindToggle;
-    using detail::BindIntCombo;
     using detail::ChoiceMap;
+    auto bindCombo = [dropdown_host](ChoiceMap const& m, std::wstring& target,
+                                     std::function<void()> after = nullptr)
+    {
+        return detail::BindCombo(m, target, dropdown_host, std::move(after));
+    };
+    auto bindIntCombo = [dropdown_host](std::vector<int> const& values,
+                                        std::vector<std::wstring> const& labels,
+                                        int& target,
+                                        std::function<void()> after = nullptr)
+    {
+        return detail::BindIntCombo(values, labels, target, dropdown_host, std::move(after));
+    };
 
     // ---------------- 外观 ----------------
     root.Children().Append(ui::SectionHeader(L"外观", fg1));
@@ -290,7 +283,7 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
                         { L"跟随系统", L"简体中文", L"繁體中文", L"English", L"日本語" } };
         // 语言切换：写盘 + 立即切换 i18n + 重建界面（设置窗口当场变成新语言）
         addRow(box, L"界面语言", L"切换后立即生效，无需重启",
-               BindCombo(lang, cfg.language, [on_refresh]
+               bindCombo(lang, cfg.language, [on_refresh]
                {
                    app::i18n::set_language(settings().language);
                    if (on_refresh) { on_refresh(); }
@@ -300,7 +293,7 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
                          { L"跟随系统", L"浅色", L"深色" } };
         // 主题切换：写盘后立刻重画界面
         addRow(box, L"主题", L"浅色或深色外观，默认跟随 Windows 设置",
-               BindCombo(theme, cfg.theme, [on_refresh]
+               bindCombo(theme, cfg.theme, [on_refresh]
                {
                    if (on_refresh) { on_refresh(); }
                }));
@@ -309,12 +302,12 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
         ChoiceMap style{ { L"system", L"win11", L"win10" },
                          { L"跟随系统", L"Windows 11", L"Windows 10" } };
         addRow(box, L"界面风格", L"窗口圆角、材质与标题栏按钮的样式",
-                   BindCombo(style, cfg.style));
+                   bindCombo(style, cfg.style));
 
         ChoiceMap backdrop{ { L"auto", L"native", L"classic" },
                             { L"自动", L"Mica", L"Acrylic", L"纯色" } };
         addRow(box, L"背景材质", L"本机实测不支持系统实时模糊（已自动回退到壁纸材质）",
-                   BindCombo(backdrop, cfg.backdrop));
+                   bindCombo(backdrop, cfg.backdrop));
 
         addRow(box, L"最小化到系统托盘", L"关闭窗口时继续在后台运行，可随时用快捷键唤起",
                    BindToggle(cfg.minimize_to_tray));
@@ -355,12 +348,12 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
         ChoiceMap minanim{ { L"auto", L"native", L"drawn" },
                            { L"跟随系统", L"强制原生", L"自绘（带动画）" } };
         addRow(box, L"最小化动画", L"系统报告可播就用原生；原生播不出来时改「自绘」",
-                   BindCombo(minanim, cfg.minimize_animation));
+                   bindCombo(minanim, cfg.minimize_animation));
 
         // 光效强度：低/中/高（照 Python 版的 REVEAL_LEVELS / REVEAL_VALUES）
         ChoiceMap reveal{ { L"weak", L"normal", L"strong" }, { L"低", L"中", L"高" } };
         addRow(box, L"光效强度", L"跟随鼠标的高光强度，也用于按钮悬停边框",
-                   BindCombo(reveal, cfg.reveal_strength));
+                   bindCombo(reveal, cfg.reveal_strength));
 
         // 背景不透明度：Python 版是滑块（0..100），这里用「点开输入框」
         // —— ctl::Slider 的模板依赖 XamlControlsResources（见 docs/winui3-gotchas.md）
@@ -403,7 +396,7 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
 
         ChoiceMap chan{ { L"stable", L"preview" }, { L"稳定版", L"预览版" } };
         addRow(box, L"更新通道", L"稳定版只收正式发布；预览版会提前收到测试版本",
-                   BindCombo(chan, cfg.update_channel));
+                   bindCombo(chan, cfg.update_channel));
 
         // 镜像 / 代理是文本项，点一下在「有值 / 清空」之间切换。
         // 完整的文本编辑框以后再做（TextBox 需要 XamlControlsResources，见文档）。
@@ -526,12 +519,12 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
         auto box = ui::ctl::StackPanel();
 
         addRow(box, L"帧率", L"60 fps 更顺滑，30 fps 体积更小",
-               BindIntCombo({ 15, 24, 30, 60 },
+               bindIntCombo({ 15, 24, 30, 60 },
                             { L"15 fps", L"24 fps", L"30 fps", L"60 fps" },
                             cfg.fps));
 
         addRow(box, L"画质", L"CRF 越低越清晰，文件越大",
-               BindIntCombo({ 18, 23, 28 },
+               bindIntCombo({ 18, 23, 28 },
                             { L"高（CRF 18）", L"中（CRF 23）", L"低（CRF 28）" },
                             cfg.crf));
 
@@ -539,7 +532,7 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
                    BindToggle(cfg.capture_cursor));
 
         addRow(box, L"开始前倒计时", L"选好区域后先倒数几秒再开始录",
-                   BindIntCombo({ 0, 3, 5, 10 }, { L"不倒数", L"3 秒", L"5 秒", L"10 秒" }, cfg.countdown));
+                   bindIntCombo({ 0, 3, 5, 10 }, { L"不倒数", L"3 秒", L"5 秒", L"10 秒" }, cfg.countdown));
 
         addRow(box, L"录制系统声音", L"需要系统里有可用的立体声混音设备",
                    BindToggle(cfg.system_audio));
@@ -556,7 +549,7 @@ inline ui::ctl::Page MakeSettingsPage(std::function<void()> on_refresh = nullptr
                    BindToggle(cfg.mic_enabled));
 
         addRow(box, L"麦克风设备", L"留空使用系统默认设备",
-                   ui::MakeCombo({ L"系统默认", L"（未检测到设备）" }, 0));
+                   ui::Dropdown::Make({ app::i18n::t(L"系统默认"), app::i18n::t(L"（未检测到设备）") }, 0, nullptr, dropdown_host, 160.0, ui::theme::control_height));
 
         root.Children().Append(ui::Card(box, cardBg, cardBorder));
     }

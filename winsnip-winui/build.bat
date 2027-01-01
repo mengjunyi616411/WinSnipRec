@@ -106,6 +106,13 @@ set COPIED=0
 for %%F in ("%OUT%\*.dll") do set /a COPIED+=1
 echo   total dll: %COPIED%
 
+rem ---- 界面用到的静态资源（悬停光效噪点贴图等） ----
+if exist "%~dp0assets" (
+    if not exist "%OUT%\assets" mkdir "%OUT%\assets"
+    copy /Y "%~dp0assets\*" "%OUT%\assets\" >nul 2>&1
+    echo   assets ... done
+)
+
 echo.
 echo [build] OK  -> %OUT%\%OUTNAME%.exe
 echo [build] run: "%OUT%\%OUTNAME%.exe"

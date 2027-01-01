@@ -17,6 +17,10 @@
 #pragma once
 
 #include <shellapi.h>
+#ifdef GetCurrentTime
+#undef GetCurrentTime
+#endif
+#include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 
 #include <chrono>
 #include <cstdio>
@@ -182,10 +186,25 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
         });
     };
     g_test_settings_refresh = on_refresh;
-    auto page = MakeSettingsPage(on_refresh);
+    // 自绘下拉框的浮层容器：铺满整个窗口（标题栏 + 页面），最后加到 root 才在最上层
+    auto dropdown_layer = ui::ctl::Grid();
+    dropdown_layer.Visibility(ui::xaml::Visibility::Collapsed);
+    ui::DropdownHost dropdown_host{ root, dropdown_layer };
+    auto page = MakeSettingsPage(on_refresh, dropdown_host);
     ui::ctl::Grid::SetRow(page, 1);
     root.Children().Append(page);
+    ui::ctl::Grid::SetRowSpan(dropdown_layer, 2);
+    root.Children().Append(dropdown_layer);
 
+    // 主题 / 语言切换会重建设置窗口；新窗口从透明淡入并上移 6px，避免生硬跳变
+    const bool fade_in = app::settings().animations;
+    auto fade_shift = ui::xaml::Media::TranslateTransform();
+    if (fade_in)
+    {
+        root.Opacity(0.0);
+        fade_shift.Y(6.0);
+        root.RenderTransform(fade_shift);
+    }
     w.SystemBackdrop(nullptr);
     w.Content(root);
     if (auto aw = w.AppWindow())
@@ -205,6 +224,59 @@ inline void open_settings_window(winrt::Microsoft::UI::Xaml::Window const& owner
 
     apply_round_corners(w);
     w.Activate();
+
+    if (fade_in)
+    {
+        using namespace winrt::Microsoft::UI::Xaml::Media::Animation;
+        auto ease = CubicEase();
+        ease.EasingMode(EasingMode::EaseOut);
+        auto dur = winrt::Microsoft::UI::Xaml::DurationHelper::FromTimeSpan(winrt::Windows::Foundation::TimeSpan{
+            std::chrono::milliseconds{ 240 } });
+
+        // 透明度和 Y 位移都是独立动画：由合成线程按真实时钟播放，
+        // 不会因为 UI 线程正在初始化 / 布局新窗口而拖长或停在半透明中间态。
+        auto sb = Storyboard();
+        {
+            auto fadeAnim = DoubleAnimation();
+            fadeAnim.From(0.0);
+            fadeAnim.To(1.0);
+            fadeAnim.Duration(dur);
+            fadeAnim.EasingFunction(ease);
+            Storyboard::SetTarget(fadeAnim, root);
+            Storyboard::SetTargetProperty(fadeAnim, L"Opacity");
+            sb.Children().Append(fadeAnim);
+        }
+        {
+            auto slideAnim = DoubleAnimation();
+            slideAnim.From(6.0);
+            slideAnim.To(0.0);
+            slideAnim.Duration(dur);
+            slideAnim.EasingFunction(ease);
+            Storyboard::SetTarget(slideAnim, fade_shift);
+            Storyboard::SetTargetProperty(slideAnim, L"Y");
+            sb.Children().Append(slideAnim);
+        }
+
+        // Storyboard 需要有人持有到播放结束；Completed 后从 active 里移除，避免越积越多
+        static int next_sb_id = 1;
+        const int sb_id = next_sb_id++;
+        auto active = std::make_shared<std::vector<std::pair<int, Storyboard>>>();
+        sb.Completed([active, sb_id](
+                         winrt::Windows::Foundation::IInspectable const&,
+                         winrt::Windows::Foundation::IInspectable const&)
+        {
+            for (auto it = active->begin(); it != active->end(); ++it)
+            {
+                if (it->first == sb_id)
+                {
+                    active->erase(it);
+                    break;
+                }
+            }
+        });
+        active->push_back({ sb_id, sb });
+        sb.Begin();
+    }
 
     // 让独立窗口活到进程结束（和主窗口一样，需要有人持有）
     static std::vector<winrt::Microsoft::UI::Xaml::Window> keep;
@@ -713,6 +785,8 @@ inline void CreateMainWindowImpl()
 
             wprintf(L"[shell] reveal overlay: on (strength=%ls)\n",
                     settings().reveal_strength.c_str());
+            printf("[shell] reveal noise: %s\n",
+                   reveal.noise_enabled() ? "on" : "off");
         }
         else
         {

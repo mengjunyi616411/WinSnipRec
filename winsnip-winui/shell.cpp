@@ -11,6 +11,10 @@
 // 界面全在 main_window.h / settings_page.h 里，用 C++ 代码构建，不用 XAML。
 
 #include <windows.h>
+// windows.h 把 GetCurrentTime 定义成宏，会破坏 WinRT 动画投影里的同名方法
+#ifdef GetCurrentTime
+#undef GetCurrentTime
+#endif
 #include <MddBootstrap.h>
 #include <shellapi.h>
 
